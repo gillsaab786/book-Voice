@@ -1,15 +1,16 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { File, FileMode, Paths } from 'expo-file-system';
-import { chunkSegments, segmentsFromPlain } from './chunking';
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import { chunkKey, chunkSegments, planChunks, segmentsFromPlain } from './chunking';
 import { DailyLimitError, timeLabel } from './errors';
 import { Audio, scriptFromPdf } from './gemini';
 import { ensurePdfOnGemini } from './importer';
 import { adaptChapter } from './prep';
+import { applyPronunciations } from './pronounce';
 import { chunkCharsFor, engineConcurrency, engineProblem, ENGINE_NAMES, laneOf, profileFromSettings, profileLabel, synth } from './speech';
 import {
   chapterAudioFile, chapterPartialFile, chapterScriptFile, chapterTextFile, chapterTimingFile, getKey, loadBook, loadSettings, saveBook, writeText,
 } from './storage';
-import { alignSentences, chunkSentences, Cue, findPauses } from './timing';
+import { alignSentences, chunkSentences, Cue, findPauses, matchWordTimes, wordTimes } from './timing';
 import { Book, Engine, Segment, Settings, VoiceProfile } from './types';
 import { resample16, silence, toPcm, trimSilence, wavHeader } from './wav';
 import { listening } from './listening';
@@ -40,12 +41,32 @@ export type Progress = {
 type QueueItem = { bookId: string; chapters?: number[]; redo?: boolean; addedAt: number; waitUntil?: number };
 
 const queueFile = () => new File(Paths.document, '.queue.json');
+const liveDir = () => {
+  const d = new Directory(Paths.cache, 'live');
+  if (!d.exists) d.create({ intermediates: true, idempotent: true });
+  return d;
+};
+/** Characters in the first speech request when someone is waiting to listen (a few seconds of audio). */
+const QUICK_CHARS = 450;
+
+/** A piece of a chapter that's still being recorded, ready to play. start/dur are seconds in the chapter. */
+export type LiveChunk = { bookId: string; chapter: number; n: number; uri: string; start: number; dur: number };
+
+/** Stop this book (or this chapter) for now and do something else first; progress is kept. */
+class YieldError extends Error {
+  constructor(public why: 'book' | 'chapter') {
+    super('yield');
+  }
+}
+
+const isLive = (bookId: string, i: number) => listening.live?.bookId === bookId && listening.live.chapter === i;
 const gapMs = () => 220 + Math.round(Math.random() * 200); // people never pause identically
 const CHAPTER_LEAD_MS = 700;
 
 class Converter {
   private queue: QueueItem[] = [];
-  private running = new Map<string, { abort: AbortController; engine: string; started: number; p0: number }>();
+  private running = new Map<string, { abort: AbortController; engine: string; started: number; p0: number; yieldNow?: boolean }>();
+  private liveListeners = new Set<(c: LiveChunk) => void>();
   private listeners = new Set<(p: Progress) => void>();
   private timer: any = null;
   private loaded = false;
@@ -78,6 +99,10 @@ class Converter {
   async restore() {
     if (this.loaded) return;
     this.loaded = true;
+    try {
+      const d = new Directory(Paths.cache, 'live');
+      if (d.exists) d.delete();
+    } catch {}
     try {
       const f = queueFile();
       if (f.exists) this.queue = JSON.parse(await f.text());
@@ -148,27 +173,96 @@ class Converter {
     this.emitNow();
   }
 
-  /** Start every queued book whose voice service is free (one book per service at a time). */
+  /**
+   * One book at a time, in queue order: it's finished before the next one starts. A book waiting for a
+   * daily limit to reset lets the next one go meanwhile, and takes over again when it can carry on.
+   */
   private tick() {
     clearTimeout(this.timer);
     const now = Date.now();
-    const busy = new Set([...this.running.values()].map((r) => r.engine));
     let nextWake = Infinity;
-    for (const q of this.queue) {
-      if (this.running.has(q.bookId)) continue;
+    const ready = this.queue.filter((q) => {
       if (q.waitUntil && q.waitUntil > now) {
         nextWake = Math.min(nextWake, q.waitUntil);
-        continue;
+        return false;
       }
-      const engine = this.progress.books[q.bookId]?.lane || 'gemini';
-      if (busy.has(engine)) continue;
-      busy.add(engine);
-      void this.start(q, engine);
-    }
+      return true;
+    });
+    const first = ready[0];
+    for (const [id, r] of this.running) if (!first || id !== first.bookId) r.yieldNow = true; // stops at the next chunk
+    if (first && !this.running.size) void this.start(first, this.progress.books[first.bookId]?.lane || 'gemini');
     if (nextWake < Infinity) this.timer = setTimeout(() => this.tick(), Math.min(nextWake - now + 1000, 2 ** 31 - 1));
     if (this.running.size) void activateKeepAwakeAsync('convert').catch(() => {});
     else deactivateKeepAwake('convert');
     this.emitNow();
+  }
+
+  /** Put a book at the front of the queue (adding it if needed) — e.g. you pressed play on it. */
+  async prioritize(bookId: string) {
+    await this.restore();
+    if (!this.isQueued(bookId)) await this.enqueue(bookId);
+    const i = this.queue.findIndex((q) => q.bookId === bookId);
+    if (i > 0) {
+      const [q] = this.queue.splice(i, 1);
+      this.queue.unshift(q);
+    }
+    const q = this.queue[0];
+    if (q) q.waitUntil = undefined;
+    this.persist();
+    this.tick();
+  }
+
+  /** Audio of a chapter being recorded, piece by piece, for listening straight away. */
+  onLive(fn: (c: LiveChunk) => void) {
+    this.liveListeners.add(fn);
+    return () => void this.liveListeners.delete(fn);
+  }
+
+  /** Everything recorded so far of a chapter still in progress, as one playable file (null if nothing yet). */
+  async liveSnapshot(bookId: string, i: number): Promise<{ uri: string; dur: number; next: number } | null> {
+    const b = await loadBook(bookId).catch(() => null);
+    const ch = b?.chapters[i];
+    if (!b || !ch || ch.status !== 'speaking' || !ch.chunksDone || !ch.pcmBytes) return null;
+    const partial = chapterPartialFile(bookId, i);
+    if (!partial.exists) return null;
+    const snap = new File(liveDir(), `${bookId}-${i}-snap${ch.chunksDone}.wav`);
+    if (snap.exists) snap.delete();
+    partial.copy(snap);
+    const h = snap.open(FileMode.ReadWrite);
+    try {
+      h.offset = 0;
+      h.writeBytesSync(wavHeader(ch.pcmBytes, RATE)); // bytes past this (a chunk being written) are ignored
+    } finally {
+      h.close();
+    }
+    return { uri: snap.uri, dur: ch.pcmBytes / (RATE * 2), next: ch.chunksDone };
+  }
+
+  private writeLive(bookId: string, i: number, n: number, parts: Uint8Array[], start: number) {
+    if (!this.liveListeners.size) return;
+    try {
+      const len = parts.reduce((a, x) => a + x.length, 0);
+      const f = new File(liveDir(), `${bookId}-${i}-${n}.wav`);
+      if (f.exists) f.delete();
+      f.create();
+      const h = f.open(FileMode.WriteOnly);
+      try {
+        h.writeBytesSync(wavHeader(len, RATE));
+        for (const x of parts) h.writeBytesSync(x);
+      } finally {
+        h.close();
+      }
+      const c: LiveChunk = { bookId, chapter: i, n, uri: f.uri, start, dur: len / (RATE * 2) };
+      this.liveListeners.forEach((l) => l(c));
+    } catch {}
+  }
+
+  /** Should this book stop for now (another book goes first), or switch to the chapter you're waiting for? */
+  private shouldYield(book: Book, i: number): 'book' | 'chapter' | null {
+    if (this.running.get(book.id)?.yieldNow) return 'book';
+    const L = listening.live;
+    if (L && L.bookId === book.id && L.chapter !== i && book.chapters[L.chapter] && book.chapters[L.chapter].status !== 'done') return 'chapter';
+    return null;
   }
 
   private async start(q: QueueItem, engine: string) {
@@ -186,7 +280,9 @@ class Converter {
       await this.runBook(q, abort.signal);
       finished = true;
     } catch (e: any) {
-      if (e instanceof DailyLimitError) {
+      if (e instanceof YieldError) {
+        this.setBook(q.bookId, { state: 'queued', message: 'Paused · another book goes first', eta: undefined });
+      } else if (e instanceof DailyLimitError) {
         q.waitUntil = e.resumeAt;
         this.setBook(q.bookId, { state: 'waiting', waitUntil: e.resumeAt, message: `${e.message} · carries on at ${timeLabel(e.resumeAt)}` });
       } else if (e?.message !== 'cancelled') {
@@ -251,17 +347,31 @@ class Converter {
       return [...list.filter((i) => i >= from), ...list.filter((i) => i < from)];
     };
 
-    while (remaining.size) {
+    while (remaining.size || this.liveWanted(book)) {
       if (signal.aborted) throw new Error('cancelled');
+      if (this.running.get(book.id)?.yieldNow) throw new YieldError('book');
+      // the chapter you're waiting to hear goes first, even if it wasn't part of this job
+      const want = this.liveWanted(book);
+      if (want !== null) remaining.add(want);
       const next = order();
-      next.slice(0, AHEAD).forEach(ensurePrep);
       const i = next[0];
       remaining.delete(i);
       const ch = book.chapters[i];
+      // Someone is waiting for this chapter: short first request, and its first part of the text first.
+      const early: { p?: Promise<void> } = {};
+      if (isLive(book.id, i) && !ch.chunksDone && !prep.has(i) && !chapterScriptFile(book.id, i).exists) {
+        const p = this.ensureScript(book, i, s, profile, signal, (m) => update(m, 'reading', i), (first) => {
+          early.p = this.recordFirst(book, i, first, s, profile, signal).catch(() => {});
+        });
+        p.catch(() => {});
+        prep.set(i, p);
+      }
+      next.slice(0, AHEAD).forEach(ensurePrep);
       update(`Preparing “${ch.title}”`, 'reading', i);
       let segs: Segment[];
       try {
         segs = await ensurePrep(i);
+        if (early.p) await early.p;
       } catch (e: any) {
         if (e instanceof DailyLimitError || e?.message === 'cancelled' || signal.aborted) throw e;
         ch.status = 'error';
@@ -272,6 +382,15 @@ class Converter {
       try {
         await this.synthesize(book, i, segs, s, profile, signal, (m) => update(m, 'recording', i));
       } catch (e: any) {
+        if (e instanceof YieldError && e.why === 'chapter') {
+          remaining.add(i); // picked up again after the chapter you're listening to
+          saveBook(book);
+          continue;
+        }
+        if (e instanceof YieldError) {
+          saveBook(book);
+          throw e;
+        }
         if (e instanceof DailyLimitError || e?.message === 'cancelled' || signal.aborted) {
           if (ch.status === 'speaking' && !ch.chunksDone) ch.status = 'scripted';
           saveBook(book);
@@ -287,7 +406,55 @@ class Converter {
     if (failed.length) throw new Error(`${failed.length} chapter${failed.length > 1 ? 's' : ''} failed — long-press them to retry`);
   }
 
-  private async ensureScript(book: Book, i: number, s: Settings, p: VoiceProfile, signal: AbortSignal, say: (m: string) => void): Promise<Segment[]> {
+  /** A chapter you're listening to live that this job still has to record (or null). */
+  private liveWanted(book: Book): number | null {
+    const L = listening.live;
+    if (!L || L.bookId !== book.id) return null;
+    const c = book.chapters[L.chapter];
+    return c && c.status !== 'done' && c.status !== 'error' ? L.chapter : null;
+  }
+
+  /**
+   * Records the opening lines of a chapter as soon as its first bit of text is ready, so listening can start
+   * in seconds. The rest of the chapter carries on from here (same chunk plan, checked by fingerprint).
+   */
+  private async recordFirst(book: Book, i: number, first: Segment[], s: Settings, p: VoiceProfile, signal: AbortSignal) {
+    const ch = book.chapters[i];
+    if (ch.chunksDone) return;
+    const size = chunkCharsFor(p.engine, s);
+    const head = planChunks(first, size, QUICK_CHARS)[0];
+    if (!head?.length) return;
+    const spoken = await synthSafe(s, p, applyPronunciations(head, book.pronounce), signal);
+    const body = trimSilence(spoken.pcm, RATE);
+    if (ch.chunksDone || signal.aborted) return;
+    const partial = chapterPartialFile(book.id, i);
+    if (partial.exists) partial.delete();
+    partial.create();
+    const lead = silence(CHAPTER_LEAD_MS, RATE);
+    const gap = silence(gapMs(), RATE);
+    const h = partial.open(FileMode.ReadWrite);
+    try {
+      h.offset = 0;
+      h.writeBytesSync(wavHeader(0, RATE));
+      h.writeBytesSync(lead);
+      h.writeBytesSync(body);
+      h.writeBytesSync(gap);
+    } finally {
+      h.close();
+    }
+    const cues = buildCues(head, spoken, body, lead.length / (RATE * 2));
+    writeText(chapterTimingFile(book.id, i), JSON.stringify(cues));
+    Object.assign(ch, {
+      status: 'speaking', chunksDone: 1, chunkChars: size, pcmBytes: lead.length + body.length + gap.length, sampleRate: RATE,
+      voiceLabel: profileLabel(p), quick: { chars: QUICK_CHARS, key: chunkKey(head) },
+    });
+    saveBook(book);
+    if (isLive(book.id, i)) this.writeLive(book.id, i, 0, [lead, body, gap], 0);
+  }
+
+  private async ensureScript(
+    book: Book, i: number, s: Settings, p: VoiceProfile, signal: AbortSignal, say: (m: string) => void, onFirst?: (segs: Segment[]) => void
+  ): Promise<Segment[]> {
     const f = chapterScriptFile(book.id, i);
     if (f.exists) return JSON.parse(await f.text());
     const ch = book.chapters[i];
@@ -309,7 +476,8 @@ class Converter {
     } else {
       const text = await chapterTextFile(book.id, i).text();
       if (!p.adaptText) segs = segmentsFromPlain(`${ch.title}\n\n${text}`);
-      else segs = await adaptChapter(ch.title, text, p.narration, s.textModel, (d, t) => say(`Adapting “${ch.title}” ${d}/${t}`), signal);
+      else segs = await adaptChapter(ch.title, text, p.narration, s.textModel, (d, t) => say(`Adapting “${ch.title}” ${d}/${t}`), signal, onFirst);
+      if (!p.adaptText && onFirst) onFirst(segs);
     }
     if (!segs.length) throw new Error('No narratable text in this section');
     writeText(f, JSON.stringify(segs));
@@ -322,14 +490,20 @@ class Converter {
     const ch = book.chapters[i];
     const size = (ch.chunksDone && ch.chunkChars) || chunkCharsFor(p.engine, s);
     ch.chunkChars = size;
-    const chunks = chunkSegments(segs, size);
+    // someone waiting to listen: a short first request; a chapter started that way keeps the same plan
+    const quickNow = !ch.chunksDone && isLive(book.id, i);
+    const first = ch.chunksDone ? ch.quick?.chars : quickNow ? QUICK_CHARS : undefined;
+    const chunks = planChunks(segs, size, first);
     const partial = chapterPartialFile(book.id, i);
     const label = profileLabel(p);
-    if (ch.voiceLabel && ch.voiceLabel !== label && ch.chunksDone) {
+    const planChanged = !!ch.chunksDone && !!ch.quick && ch.quick.key !== chunkKey(chunks[0] || []);
+    if ((ch.voiceLabel && ch.voiceLabel !== label && ch.chunksDone) || planChanged) {
       if (partial.exists) partial.delete();
       ch.chunksDone = 0;
       ch.pcmBytes = 0;
+      ch.quick = undefined;
     }
+    if (!ch.chunksDone) ch.quick = first ? { chars: first, key: chunkKey(chunks[0] || []) } : undefined;
     if (!partial.exists || ch.sampleRate !== RATE) {
       if (partial.exists) partial.delete();
       const tf = chapterTimingFile(book.id, i);
@@ -364,20 +538,23 @@ class Converter {
       let next = ch.chunksDone || 0;
       while (next < chunks.length) {
         if (signal.aborted) throw new Error('cancelled');
+        const y = this.shouldYield(book, i);
+        if (y) throw new YieldError(y);
         say(`Recording “${ch.title}” ${Math.round((next / chunks.length) * 100)}%`);
-        const batch = chunks.slice(next, next + conc);
-        const audios = await Promise.all(batch.map((parts) => synthSafe(s, p, parts, signal)));
+        // the quick first request goes alone, so it's ready as soon as possible
+        const batch = chunks.slice(next, next + (next === 0 && ch.quick ? 1 : conc));
+        const audios = await Promise.all(batch.map((parts) => synthSafe(s, p, applyPronunciations(parts, book.pronounce), signal)));
         for (let b = 0; b < audios.length; b++) {
-          const body = trimSilence(audios[b], RATE);
+          const body = trimSilence(audios[b].pcm, RATE);
           const startSec = ch.pcmBytes! / (RATE * 2);
-          const sentences = chunkSentences(batch[b]);
-          const starts = alignSentences(sentences.map((x) => x.s), body.length / (RATE * 2), findPauses(body, RATE));
-          sentences.forEach((x, k) => cues.push({ t: +(startSec + starts[k]).toFixed(2), s: x.s, p: x.p, ...(x.d ? { d: true } : {}) }));
+          cues.push(...buildCues(batch[b], audios[b], body, startSec));
           handle.offset = 44 + ch.pcmBytes!;
           handle.writeBytesSync(body);
           const gap = silence(gapMs(), RATE);
           handle.writeBytesSync(gap);
           ch.pcmBytes! += body.length + gap.length;
+          // listening to this chapter right now: hand the new audio to the player
+          if (isLive(book.id, i)) this.writeLive(book.id, i, next, next === 0 ? [silence(CHAPTER_LEAD_MS, RATE), body, gap] : [body, gap], next === 0 ? 0 : startSec);
           next++;
           ch.chunksDone = next;
         }
@@ -406,13 +583,17 @@ const letters = (parts: Segment[]) => parts.reduce((n, x) => n + x.text.replace(
  * limit counts requests), but if Gemini cuts a long one short we split it, try again, and
  * remember to use smaller requests from now on.
  */
-async function synthSafe(s: Settings, p: VoiceProfile, parts: Segment[], signal?: AbortSignal, depth = 0): Promise<Uint8Array> {
+type Spoken = { pcm: Uint8Array; words?: { w: string; t: number }[] };
+
+async function synthSafe(s: Settings, p: VoiceProfile, parts: Segment[], signal?: AbortSignal, depth = 0): Promise<Spoken> {
   const chars = letters(parts);
   let pcm: Uint8Array | null = null;
+  let words: Spoken['words'];
   let cut = false;
   try {
     const a = await synth(s, p, parts, signal);
     pcm = to24k(a);
+    words = a.words;
     cut = !!a.truncated;
   } catch (e: any) {
     if (e?.message !== 'TRUNCATED' && !/too long|exceeds|maximum|token/i.test(e?.message || '')) throw e;
@@ -429,7 +610,7 @@ async function synthSafe(s: Settings, p: VoiceProfile, parts: Segment[], signal?
         if (smaller < cur.chunkChars) await saveSettings({ ...cur, chunkChars: smaller });
       }
       const pieces: Uint8Array[] = [];
-      for (const h of halves) pieces.push(await synthSafe(s, p, h, signal, depth + 1));
+      for (const h of halves) pieces.push((await synthSafe(s, p, h, signal, depth + 1)).pcm);
       const gap = silence(gapMs(), RATE);
       const out = new Uint8Array(pieces.reduce((n, x) => n + x.length, 0) + gap.length * (pieces.length - 1));
       let o = 0;
@@ -441,11 +622,48 @@ async function synthSafe(s: Settings, p: VoiceProfile, parts: Segment[], signal?
           o += gap.length;
         }
       });
-      return out;
+      return { pcm: out };
     }
   }
   if (!pcm) throw new Error('No audio returned');
-  return pcm;
+  return { pcm, words };
+}
+
+/**
+ * Read-along timing for one chunk of speech: when each sentence starts (and each word), in chapter time.
+ * Exact when the voice service reports word times; otherwise worked out from the pauses in the audio.
+ */
+function buildCues(parts: Segment[], spoken: Spoken, body: Uint8Array, startSec: number): Cue[] {
+  const sentences = chunkSentences(parts);
+  const dur = body.length / (RATE * 2);
+  let starts: number[] | null = null;
+  let words: number[][] = [];
+  if (spoken.words?.length) {
+    const trimmed = (body.byteOffset - spoken.pcm.byteOffset) / 2 / RATE;
+    const ws = spoken.words.map((x) => ({ w: x.w, t: x.t - trimmed }));
+    const per: number[][] = [];
+    let j = 0;
+    for (const x of sentences) {
+      const m = matchWordTimes(x.s, ws, j);
+      if (!m) break;
+      per.push(m.times);
+      j = m.next;
+    }
+    if (per.length === sentences.length) {
+      starts = per.map((t) => Math.max(0, t[0]));
+      words = per.map((t) => t.map((v) => +Math.max(0, v - t[0]).toFixed(2)));
+    }
+  }
+  if (!starts) {
+    starts = alignSentences(sentences.map((x) => x.s), dur, findPauses(body, RATE));
+    const fine = findPauses(body, RATE, 60);
+    words = sentences.map((x, k) => {
+      const a = starts![k];
+      const b = starts![k + 1] ?? dur;
+      return wordTimes(x.s, b - a, fine.filter((q) => q.t > a && q.t < b).map((q) => ({ t: q.t - a, len: q.len })));
+    });
+  }
+  return sentences.map((x, k) => ({ t: +(startSec + starts![k]).toFixed(2), s: x.s, p: x.p, ...(x.d ? { d: true } : {}), ...(words[k]?.length > 1 ? { w: words[k] } : {}) }));
 }
 
 /** Progress of a whole book, 0..1 (text prep counts for a little, the voice for the rest). */

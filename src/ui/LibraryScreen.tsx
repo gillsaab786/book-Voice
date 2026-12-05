@@ -336,7 +336,7 @@ export function LibraryScreen(p: {
           title={menu.title}
           onClose={() => setMenu(null)}
           options={[
-            ...(menu.chapters.some((c) => c.status === 'done') ? [{ label: menu.position ? '▶  Continue listening' : '▶  Play', onPress: () => void resume(menu) }] : []),
+            { label: menu.position ? '▶  Continue listening' : '▶  Listen now', hint: menu.chapters.every((c) => c.status === 'done') ? undefined : 'Starts in seconds — the rest records while you listen', onPress: () => void resume(menu) },
             { label: converter.isQueued(menu.id) ? 'Change voice' : bookPercent(menu) >= 1 ? 'Re-record with another voice' : 'Convert to audio', onPress: () => setConvert([menu.id]) },
             { label: 'Rename', onPress: () => rename(menu) },
             { label: menu.folder ? `Move from “${menu.folder}”` : 'Move to folder', onPress: () => setMoving(menu) },

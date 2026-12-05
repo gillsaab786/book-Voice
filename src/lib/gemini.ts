@@ -253,7 +253,8 @@ function clean(segs: Segment[] | undefined): Segment[] {
 
 // ---------------------------------------------------------------- speech
 
-export type Audio = { bytes: Uint8Array; mimeType?: string; truncated?: boolean };
+/** Speech audio. `words`: when each spoken word starts (seconds), for services that report it. */
+export type Audio = { bytes: Uint8Array; mimeType?: string; truncated?: boolean; words?: { w: string; t: number }[] };
 
 /** Added to every request so delivery sounds like a real person, not a reader. */
 export const HUMAN_TOUCH =

@@ -13,7 +13,8 @@ import { Chapter } from '../lib/types';
 import { useBook, useConverter, usePlayback } from './hooks';
 import { listenFraction } from '../lib/bookStats';
 import { Cover } from './Cover';
-import { Bar, Btn, C, Card, Dim, Header } from './kit';
+import { BookmarksList, PronounceSheet } from './BookTools';
+import { Bar, Btn, C, Card, Dim, Header, Sheet } from './kit';
 
 export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () => void; openText: (i: number) => void }) {
   const book = useBook(p.id);
@@ -22,6 +23,7 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
   const [voice, setVoice] = useState('');
   const [exporting, setExporting] = useState<string | null>(null);
   const [pick, setPick] = useState(false);
+  const [tool, setTool] = useState<null | 'marks' | 'say'>(null);
   useEffect(() => void loadSettings().then((s) => setVoice(profileLabel(book?.profile || profileFromSettings(s)))), [book?.profile, pick]);
   if (!book) return <Header title="" onBack={p.onBack} />;
 
@@ -42,7 +44,7 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
   };
   const playFrom = async (i: number) => {
     try {
-      await playback.open(book.id, i);
+      await playback.listenNow(book.id, i); // not recorded yet: recorded first, plays within seconds
       p.openPlayer();
     } catch (e: any) {
       Alert.alert('Not ready', e.message);
@@ -113,7 +115,7 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
                   </Dim>
                   <View style={{ flexDirection: 'row', gap: 10 }}>
                     <Btn style={{ flex: 1 }} title="Stop converting" kind="ghost" onPress={() => converter.stop(book.id)} />
-                    {done > 0 ? <Btn title="▶" kind="ghost" onPress={resume} /> : null}
+                    <Btn title="▶ Listen" kind="ghost" onPress={resume} />
                   </View>
                 </>
               ) : (
@@ -123,12 +125,16 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
                     title={done === total ? (book.position ? `▶  Continue · Ch ${book.position.chapter + 1}` : '▶  Play') : done ? 'Continue converting' : 'Convert to audio'}
                     onPress={() => (done === total ? resume() : done ? void converter.enqueue(book.id) : setPick(true))}
                   />
-                  {done > 0 && done < total ? <Btn title="▶" kind="ghost" onPress={resume} /> : null}
+                  {done < total ? <Btn title="▶ Listen now" kind="ghost" onPress={resume} /> : null}
                 </View>
               )}
             </Card>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+              <Btn small kind="ghost" style={{ flex: 1 }} title={`🔖 Bookmarks${book.bookmarks?.length ? ` · ${book.bookmarks.length}` : ''}`} onPress={() => setTool('marks')} />
+              <Btn small kind="ghost" style={{ flex: 1 }} title={`🗣 Pronunciations${book.pronounce?.length ? ` · ${book.pronounce.length}` : ''}`} onPress={() => setTool('say')} />
+            </View>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <Dim>Tap to play · long-press for options</Dim>
+              <Dim>Tap any chapter to listen (it’s recorded on the spot) · long-press for options</Dim>
               {done ? <Btn small kind="ghost" title={exporting || 'Export audio'} disabled={!!exporting} onPress={doExport} /> : null}
             </View>
           </View>
@@ -139,12 +145,24 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
             index={index}
             active={mine && pr?.chapter === index}
             playing={play.book?.id === book.id && play.chapter === index}
-            onPress={() => (item.status === 'done' ? playFrom(index) : chapterMenu(index))}
+            onPress={() => playFrom(index)}
             onLong={() => chapterMenu(index)}
           />
         )}
       />
       {pick ? <ConvertSheet bookIds={[book.id]} onClose={() => setPick(false)} /> : null}
+      {tool === 'say' ? <PronounceSheet book={book} onClose={() => setTool(null)} /> : null}
+      {tool === 'marks' ? (
+        <Sheet title="Bookmarks & notes" onClose={() => setTool(null)} maxHeight="80%">
+          <BookmarksList
+            book={book}
+            onGo={() => {
+              setTool(null);
+              p.openPlayer();
+            }}
+          />
+        </Sheet>
+      ) : null}
     </View>
   );
 }

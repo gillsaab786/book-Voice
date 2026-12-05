@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Dimensions, FlatList, Pressable, Text, View } from 'react-native';
 import { chapterScriptFile, chapterTimingFile, loadBook } from '../lib/storage';
-import { Cue, cueAt, cuesFromScript, wordAt } from '../lib/timing';
+import { Cue, cueAt, cuesFromScript, wordAt, wordFromTimes } from '../lib/timing';
 import { Dim } from './kit';
 import { ReadTheme } from './readThemes';
 
@@ -20,6 +20,8 @@ export function ReadAlong(p: {
   margin?: number;
   theme: ReadTheme;
   onSeek: (t: number) => void;
+  /** changes as more of the chapter is recorded (reloads the sentences) */
+  version?: number;
   onDoubleTap: (side: 'left' | 'right') => void;
 }) {
   const [cues, setCues] = useState<Cue[] | null>(null);
@@ -31,9 +33,13 @@ export function ReadAlong(p: {
   const [ripple, setRipple] = useState<'left' | 'right' | null>(null);
   const fade = useRef(new Animated.Value(0)).current;
 
+  const shown = useRef('');
   useEffect(() => {
     let alive = true;
-    setCues(null);
+    // a new chapter starts blank; more of the same chapter (still being recorded) just adds sentences
+    const key = `${p.bookId}:${p.chapter}`;
+    if (shown.current !== key) setCues(null);
+    shown.current = key;
     (async () => {
       const b = await loadBook(p.bookId);
       if (!alive) return;
@@ -47,7 +53,7 @@ export function ReadAlong(p: {
     return () => {
       alive = false;
     };
-  }, [p.bookId, p.chapter]);
+  }, [p.bookId, p.chapter, p.version]);
 
   const paras = useMemo<Para[]>(() => {
     const out: Para[] = [];
@@ -63,7 +69,9 @@ export function ReadAlong(p: {
   const activePara = useMemo(() => paras.findIndex((x) => active >= x.first && active <= x.last), [paras, active]);
   const word =
     cues && active >= 0
-      ? wordAt(cues[active].s, cues[active].t, cues[active + 1]?.t ?? p.duration, p.time + 0.15)
+      ? cues[active].w
+        ? wordFromTimes(cues[active].w!, p.time + 0.12 - cues[active].t)
+        : wordAt(cues[active].s, cues[active].t, cues[active + 1]?.t ?? p.duration, p.time + 0.15)
       : -1;
 
   useEffect(() => {
@@ -95,7 +103,7 @@ export function ReadAlong(p: {
   if (!cues.length)
     return (
       <View style={{ flex: 1, padding: 24, justifyContent: 'center' }}>
-        <Dim style={{ textAlign: 'center' }}>Text for this chapter isn’t available yet.</Dim>
+        <Dim style={{ textAlign: 'center' }}>The words appear here as the chapter is recorded.</Dim>
       </View>
     );
 

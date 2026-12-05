@@ -58,15 +58,27 @@ async function adaptPiece(piece: string, mode: 'faithful' | 'storyteller', textM
 /** Adapt a whole chapter. Pieces go to different AI keys at the same time. */
 export async function adaptChapter(
   title: string, text: string, mode: 'faithful' | 'storyteller', textModel: string,
-  onPiece: (done: number, total: number) => void, signal?: AbortSignal
+  onPiece: (done: number, total: number) => void, signal?: AbortSignal,
+  /** someone is waiting to listen: a small first piece is adapted first and handed over straight away */
+  onFirst?: (segs: Segment[]) => void
 ): Promise<Segment[]> {
   const pool = await poolSize();
   const size = pool > 0 ? 6000 : 18000; // small pieces spread well across free keys
-  const pieces = splitText(text, size).map((p, k) => (k === 0 ? `${title}\n\n${p}` : p));
+  let pieces: string[];
+  if (onFirst && text.length > 2400) {
+    const [head, ...rest] = splitText(text, 1600);
+    pieces = [head, ...splitText(rest.join('\n\n'), size)];
+  } else pieces = splitText(text, size);
+  pieces = pieces.map((p, k) => (k === 0 ? `${title}\n\n${p}` : p));
   let done = 0;
   const results = await Promise.all(
-    pieces.map(async (p) => {
+    pieces.map(async (p, k) => {
       const segs = await adaptPiece(p, mode, textModel, signal);
+      if (k === 0 && onFirst) {
+        try {
+          onFirst(segs);
+        } catch {}
+      }
       onPiece(++done, pieces.length);
       return segs;
     })

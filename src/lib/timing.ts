@@ -3,8 +3,11 @@
 // pauses detected in each generated chunk (sentence ends are where speakers breathe).
 import { Segment } from './types';
 
-/** One sentence on the read-along page. t = start time (sec), p = paragraph index, d = dialogue. */
-export type Cue = { t: number; s: string; p: number; d?: boolean };
+/**
+ * One sentence on the read-along page. t = start time (sec), p = paragraph index, d = dialogue,
+ * w = when each word starts (seconds after t; exact from ElevenLabs, otherwise worked out from the audio).
+ */
+export type Cue = { t: number; s: string; p: number; d?: boolean; w?: number[] };
 
 export const stripTags = (s: string) => s.replace(/<[^>]{1,20}>/g, ' ').replace(/\|[^|]{0,40}\|/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -166,4 +169,87 @@ export function wordAt(sentence: string, start: number, end: number, t: number):
     if (acc / total > frac) return i;
   }
   return words.length - 1;
+}
+
+/** Rough syllable count (how long a word takes to say). */
+function syllables(word: string): number {
+  const w = word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  if (!w) return 0.3;
+  if (/^[a-z]+$/.test(w)) {
+    const groups = w.replace(/e$/, '').match(/[aeiouy]+/g)?.length || 1;
+    return Math.max(1, groups);
+  }
+  if (/^\d+$/.test(w)) return w.length * 1.2; // numbers are read out in full
+  return Math.max(1, w.length / 2.4); // other scripts (Gurmukhi, Devanagari…): by letters
+}
+
+/**
+ * When each word of a sentence starts (seconds from the sentence start), from how long words take to say,
+ * the pauses after commas, and the actual silences found in the audio (`pauses`, relative to the sentence).
+ */
+export function wordTimes(sentence: string, dur: number, pauses: Pause[]): number[] {
+  const words = sentence.split(' ');
+  if (words.length < 2 || dur <= 0) return words.map(() => 0);
+  const weight = words.map((w) => syllables(w) + 0.35 + (/[,;:—–-]["'”’)]*$/.test(w) ? 1.1 : 0) + (/[.!?…]["'”’)]*$/.test(w) ? 0.8 : 0));
+  const total = weight.reduce((a, b) => a + b, 0);
+  const speak = dur * 0.97;
+  const starts: number[] = [0];
+  let acc = 0;
+  for (let i = 0; i < words.length - 1; i++) {
+    acc += weight[i];
+    let t = (acc / total) * speak;
+    // after a comma a speaker pauses: start the next word where the silence ends
+    if (/[,;:—–-]["'”’)]*$/.test(words[i])) {
+      const near = pauses.filter((p) => Math.abs(p.t - t) < Math.max(0.6, dur * 0.12)).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+      if (near) t = near.t + near.len / 2;
+    }
+    starts.push(+Math.max(starts[starts.length - 1] + 0.06, Math.min(dur - 0.05, t)).toFixed(2));
+  }
+  return starts;
+}
+
+/** Which word is being spoken, from per-word start times. */
+export function wordFromTimes(w: number[], sinceStart: number): number {
+  let k = 0;
+  while (k + 1 < w.length && w[k + 1] <= sinceStart) k++;
+  return k;
+}
+
+const norm = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/**
+ * Exact word times from a voice service that reports them (spoken words with start seconds, in order),
+ * matched to the words of a sentence. Returns null if they don't line up.
+ */
+export function matchWordTimes(sentence: string, spoken: { w: string; t: number }[], from: number): { times: number[]; next: number } | null {
+  const words = sentence.split(' ');
+  const out: (number | null)[] = [];
+  let j = from;
+  let hits = 0;
+  for (const w of words) {
+    const n = norm(w);
+    let found = -1;
+    for (let k = j; k < Math.min(spoken.length, j + 6); k++) {
+      if (norm(spoken[k].w) === n && n) {
+        found = k;
+        break;
+      }
+    }
+    if (found >= 0) {
+      out.push(spoken[found].t);
+      j = found + 1;
+      hits++;
+    } else out.push(null);
+  }
+  if (hits < Math.max(1, words.length * 0.6)) return null;
+  // fill gaps between known times
+  for (let i = 0; i < out.length; i++) {
+    if (out[i] !== null) continue;
+    const prev = i > 0 ? out[i - 1]! : out.find((x) => x !== null)!;
+    let k = i + 1;
+    while (k < out.length && out[k] === null) k++;
+    const next = k < out.length ? out[k]! : prev + 0.35 * (k - i);
+    out[i] = prev + ((next - prev) * 1) / (k - i + 1);
+  }
+  return { times: out as number[], next: j };
 }

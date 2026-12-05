@@ -14,6 +14,7 @@ export const REMOTE_LINKS: [string, string][] = [
   ['Previous chapter', 'bookvoice://previous'],
   ['Resume my book', 'bookvoice://play'],
   ['Pause', 'bookvoice://pause'],
+  ['Bookmark this moment', 'bookvoice://bookmark'],
 ];
 
 export async function handleRemoteUrl(url: string | null | undefined) {
@@ -40,5 +41,8 @@ export async function handleRemoteUrl(url: string | null | undefined) {
     case 'play':
     case 'resume':
       return playback.play();
+    case 'bookmark':
+    case 'mark':
+      return void playback.addBookmark();
   }
 }

@@ -2,7 +2,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, Image, Pressable, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Pressable, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { bookFraction, chapterMarks, secondsLeft } from '../lib/bookStats';
 import { coverColors, coverUri } from '../lib/covers';
 import { loadSettings, saveSettings } from '../lib/storage';
@@ -13,7 +13,8 @@ import { playback, SKIP_SEC } from '../lib/playback';
 import { Cover } from './Cover';
 import { fontFamily, LINE_HEIGHTS, MARGINS, READ_FONTS } from './fonts';
 import { usePlayback } from './hooks';
-import { Dim, Header, Sheet } from './kit';
+import { BookmarksList } from './BookTools';
+import { Dim, Header, Prompt, Sheet } from './kit';
 import { ReadAlong } from './ReadAlong';
 import { SleepPanel } from './SleepPanel';
 
@@ -37,7 +38,18 @@ export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string,
   const [cfg, setCfg] = useState<Settings | null>(null);
   const [showLook, setShowLook] = useState(false);
   const [showSleep, setShowSleep] = useState(false);
-  const [showChapters, setShowChapters] = useState(false);
+  const [showChapters, setShowChapters] = useState<false | 'chapters' | 'marks'>(false);
+  const [toast, setToast] = useState<{ id: string; text: string } | null>(null);
+  const [noteFor, setNoteFor] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mark = async (withNote: boolean) => {
+    const bm = await playback.addBookmark();
+    if (!bm) return;
+    if (withNote) return setNoteFor(bm.id);
+    setToast({ id: bm.id, text: bm.text ? `“${bm.text.slice(0, 60)}${bm.text.length > 60 ? '…' : ''}”` : 'Bookmarked' });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
+  };
   const [, tick] = useState(0);
   useEffect(() => void loadSettings().then(setCfg), []);
   // re-check auto theme every minute (switches to OLED Night at 8 pm)
@@ -73,8 +85,8 @@ export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string,
       {q.sub ? <Text style={{ color: theme.panelText, opacity: 0.6, fontSize: 11, marginTop: -2 }}>{q.sub}</Text> : null}
     </Pressable>
   );
-  const Pill = (q: { label: string; onPress: () => void; on?: boolean }) => (
-    <Pressable onPress={q.onPress} style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: theme.line, backgroundColor: q.on ? theme.wordBg : 'transparent' }}>
+  const Pill = (q: { label: string; onPress: () => void; onLongPress?: () => void; on?: boolean }) => (
+    <Pressable onPress={q.onPress} onLongPress={q.onLongPress} style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: theme.line, backgroundColor: q.on ? theme.wordBg : 'transparent' }}>
       <Text style={{ color: q.on ? theme.wordText : theme.panelText, fontSize: 13, fontWeight: '700' }}>{q.label}</Text>
     </Pressable>
   );
@@ -115,7 +127,7 @@ export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string,
       ) : null}
 
       {coverView ? (
-        <CoverPane book={book} chapterTitle={ch?.title} chapter={st.chapter} onChapters={() => setShowChapters(true)} />
+        <CoverPane book={book} chapterTitle={ch?.title} chapter={st.chapter} onChapters={() => setShowChapters('chapters')} />
       ) : (
         <ReadAlong
           bookId={book.id}
@@ -128,15 +140,24 @@ export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string,
           margin={cfg.readMargin ?? 22}
           theme={theme}
           onSeek={(t) => playback.seekTo(t)}
+          version={ch?.chunksDone}
           onDoubleTap={(side) => playback.seekBy(side === 'left' ? -SKIP_SEC : SKIP_SEC)}
         />
       )}
 
+      {st.waiting || st.live ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 18, gap: 8 }}>
+          {st.waiting ? <ActivityIndicator color={theme.heading} size="small" /> : <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#FF453A' }} />}
+          <Text style={{ color: theme.panelText, opacity: 0.85, fontSize: 13, fontWeight: '600' }} numberOfLines={2}>
+            {st.waiting ? (st.time > 0 || ch?.chunksDone ? 'Catching up with the recording…' : 'Recording the first lines — it starts in a few seconds') : 'Live · recorded as you listen'}
+          </Text>
+        </View>
+      ) : null}
       {showSleep ? <SleepPanel theme={pageTheme} onDone={() => setShowSleep(false)} /> : null}
 
       <View style={{ backgroundColor: theme.panel, borderTopWidth: coverView ? 0 : 1, borderColor: theme.line, paddingHorizontal: 18, paddingTop: 6, paddingBottom: 10 }}>
         {!coverView ? (
-          <Pressable onPress={() => setShowChapters(true)} hitSlop={6}>
+          <Pressable onPress={() => setShowChapters('chapters')} hitSlop={6}>
             <Text numberOfLines={1} style={{ color: theme.panelText, fontWeight: '700', marginTop: 4 }}>
               {ch?.title} <Text style={{ opacity: 0.55 }}>☰</Text>
             </Text>
@@ -157,7 +178,8 @@ export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string,
         <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
           <Pill label={`${st.rate}×`} onPress={cycleRate} on={st.rate !== 1} />
           <Pill label={st.sleepLabel ? `☾ ${st.sleepLabel}` : '☾ Sleep'} onPress={() => setShowSleep((v) => !v)} on={!!st.sleepLabel || showSleep} />
-          <Pill label="☰ Chapters" onPress={() => setShowChapters(true)} />
+          <Pill label="🔖" onPress={() => void mark(false)} onLongPress={() => void mark(true)} />
+          <Pill label="☰ Chapters" onPress={() => setShowChapters('chapters')} />
           <Pill label="Text" onPress={() => p.openText(book.id, st.chapter)} />
         </View>
         {!coverView ? (
@@ -168,7 +190,32 @@ export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string,
         <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: '#000', opacity: cfg.readDim }} />
       ) : null}
 
-      {showChapters ? <ChapterSheet book={book} current={st.chapter} theme={pageTheme} onClose={() => setShowChapters(false)} /> : null}
+      {toast ? (
+        <Pressable
+          onPress={() => {
+            setNoteFor(toast.id);
+            setToast(null);
+          }}
+          style={{ position: 'absolute', left: 16, right: 16, top: insets.top + 56, backgroundColor: 'rgba(28,28,30,0.96)', borderRadius: 14, padding: 12, flexDirection: 'row', alignItems: 'center' }}
+        >
+          <Text style={{ fontSize: 18, marginRight: 8 }}>🔖</Text>
+          <Text numberOfLines={2} style={{ color: '#fff', flex: 1, fontSize: 13 }}>{toast.text}</Text>
+          <Text style={{ color: '#FF9F0A', fontWeight: '800', marginLeft: 8 }}>Add note</Text>
+        </Pressable>
+      ) : null}
+      {noteFor ? (
+        <Prompt
+          title="Note for this bookmark"
+          multiline
+          ok="Save"
+          onDone={(t) => {
+            const id = noteFor;
+            setNoteFor(null);
+            if (t) void playback.editBookmark(book.id, id, { note: t });
+          }}
+        />
+      ) : null}
+      {showChapters ? <ChapterSheet book={book} current={st.chapter} theme={pageTheme} tab={showChapters} onTab={setShowChapters} onClose={() => setShowChapters(false)} /> : null}
       {showLook ? <LookSheet cfg={cfg} set={set} theme={pageTheme} onClose={() => setShowLook(false)} /> : null}
     </View>
   );
@@ -264,21 +311,31 @@ function BookBar(p: { book: Book; chapter: number; time: number; color: string; 
 }
 
 /** Every chapter: jump to one, see what's recorded and how long each is. */
-function ChapterSheet(p: { book: Book; current: number; theme: ReadTheme; onClose: () => void }) {
+function ChapterSheet(p: { book: Book; current: number; theme: ReadTheme; tab: 'chapters' | 'marks'; onTab: (t: 'chapters' | 'marks') => void; onClose: () => void }) {
   const t = p.theme;
   const list = useRef<FlatList>(null);
   const go = async (i: number) => {
-    const c = p.book.chapters[i];
-    if (c.status !== 'done') return Alert.alert('Not recorded yet', 'This chapter will be playable once it’s converted.');
     p.onClose();
     try {
-      await playback.open(p.book.id, i, i === p.current ? undefined : 0);
+      await playback.listenNow(p.book.id, i, i === p.current ? undefined : 0); // not recorded yet: recorded now, plays in seconds
     } catch (e: any) {
       Alert.alert('Can’t play', e?.message || String(e));
     }
   };
   return (
-    <Sheet title="Chapters" onClose={p.onClose} bg={t.panel === 'transparent' ? '#141416' : t.panel} text={t.panelText} maxHeight="75%">
+    <Sheet onClose={p.onClose} bg={t.panel === 'transparent' ? '#141416' : t.panel} text={t.panelText} maxHeight="75%">
+      <View style={{ flexDirection: 'row', gap: 18, marginBottom: 8 }}>
+        {(['chapters', 'marks'] as const).map((k) => (
+          <Pressable key={k} onPress={() => p.onTab(k)} hitSlop={8}>
+            <Text style={{ color: t.panelText, opacity: p.tab === k ? 1 : 0.45, fontSize: 18, fontWeight: '800' }}>
+              {k === 'chapters' ? 'Chapters' : `Bookmarks${p.book.bookmarks?.length ? ` · ${p.book.bookmarks.length}` : ''}`}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      {p.tab === 'marks' ? (
+        <BookmarksList book={p.book} colors={{ text: t.panelText, dim: 0.6, line: t.line, accent: t.heading }} onGo={p.onClose} />
+      ) : (
       <FlatList
         ref={list}
         data={p.book.chapters}
@@ -292,12 +349,13 @@ function ChapterSheet(p: { book: Book; current: number; theme: ReadTheme; onClos
               <Text style={{ width: 34, color: on ? t.heading : t.panelText, opacity: on ? 1 : 0.5, fontVariant: ['tabular-nums'], fontWeight: '700' }}>{i + 1}</Text>
               <Text numberOfLines={1} style={{ flex: 1, color: on ? t.heading : t.panelText, fontWeight: on ? '800' : '600', fontSize: 15 }}>{c.title}</Text>
               <Text style={{ color: t.panelText, opacity: 0.55, fontSize: 12, marginLeft: 8, fontVariant: ['tabular-nums'] }}>
-                {c.status === 'done' ? formatDuration(c.durationSec || 0) : c.status === 'speaking' ? 'recording…' : '—'}
+                {c.status === 'done' ? formatDuration(c.durationSec || 0) : c.status === 'speaking' ? 'recording…' : 'tap to record & play'}
               </Text>
             </Pressable>
           );
         }}
       />
+      )}
     </Sheet>
   );
 }

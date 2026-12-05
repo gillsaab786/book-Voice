@@ -23,6 +23,8 @@ export type Chapter = {
   durationSec?: number;
   /** label of the voice used, e.g. "Sulafat · warm audiobook narrator" */
   voiceLabel?: string;
+  /** recorded with a short first request so listening could start in seconds */
+  quick?: { chars: number; key: string };
 };
 
 export type Book = {
