@@ -31,6 +31,8 @@ export type Book = {
   author?: string;
   format: BookFormat;
   sourceName: string;
+  /** web page the book was made from */
+  sourceUrl?: string;
   addedAt: number;
   chapters: Chapter[];
   geminiFile?: { uri: string; mimeType: string; expiresAt: number };
@@ -39,7 +41,29 @@ export type Book = {
   /** How this book is voiced (chosen when queued). */
   profile?: VoiceProfile;
   position?: { chapter: number; time: number };
+  /** Cover image file in the book's folder (from the EPUB, or a PDF's first page). None: a cover is drawn from the title. */
+  cover?: string;
+  /** the cover was drawn by the app (redrawn after a rename) */
+  coverDrawn?: boolean;
+  /** looked for a cover already (so it isn't tried on every start) */
+  coverTried?: boolean;
+  /** changes when the cover picture is replaced (refreshes pictures on screen) */
+  coverAt?: number;
+  /** Library folder ('' / none = not in a folder). */
+  folder?: string;
+  /** When you last listened (for "Continue listening" and the recap). */
+  lastPlayedAt?: number;
+  /** Your bookmarks and notes. */
+  bookmarks?: Bookmark[];
+  /** How names and words should be said: applied to the text before it's recorded. */
+  pronounce?: Pronunciation[];
 };
+
+export type Bookmark = { id: string; chapter: number; time: number; text?: string; note?: string; at: number };
+export type Pronunciation = { from: string; to: string };
+
+/** Reading fonts (open-licence fonts bundled with the app, plus the phone's serif). */
+export type ReadFont = 'serif' | 'sans' | 'atkinson' | 'dyslexic';
 
 export type VoiceChoice = { id: string; label: string; prebuilt: boolean };
 
@@ -89,6 +113,16 @@ export type Settings = {
   readTheme: 'auto' | 'oled' | 'red' | 'dark' | 'sepia' | 'paper';
   readDim: number; // 0..0.7 extra darkening of the reading page
   readFontSize: number;
+  readFont: ReadFont;
+  /** line height as a multiple of the text size */
+  readLineHeight: number;
+  /** side margins of the reading page (points) */
+  readMargin: number;
+  /** the player shows the book page ('page') or the cover ('cover') */
+  playerView: 'page' | 'cover';
+  librarySort: 'recent' | 'title' | 'progress';
+  /** offer a short "Previously…" recap when you come back after this many days (0 = never) */
+  recapDays: number;
   keepAwake: boolean; // keep screen on while the read-along page is open
   backgroundWork: boolean; // keep converting with the app in the background
   liveActivity: boolean; // progress on Lock Screen / Dynamic Island
@@ -163,6 +197,12 @@ export const DEFAULT_SETTINGS: Settings = {
   readTheme: 'auto',
   readDim: 0,
   readFontSize: 21,
+  readFont: 'serif',
+  readLineHeight: 1.62,
+  readMargin: 22,
+  playerView: 'page',
+  librarySort: 'recent',
+  recapDays: 3,
   keepAwake: false,
   backgroundWork: true,
   liveActivity: true,

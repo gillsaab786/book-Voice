@@ -99,3 +99,13 @@ export function bytesToBase64(bytes: Uint8Array): string {
   }
   return out;
 }
+
+/** "5 h 12 m", "12 min", "40 s" — for time left. */
+export function formatSpan(sec: number): string {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const h = Math.floor(sec / 3600);
+  const m = Math.round((sec % 3600) / 60);
+  if (h) return `${h} h ${m} m`;
+  if (m) return `${m} min`;
+  return `${Math.round(sec)} s`;
+}

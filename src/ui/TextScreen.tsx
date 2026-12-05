@@ -4,6 +4,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { chapterScriptFile, chapterTextFile, loadBook, loadSettings } from '../lib/storage';
 import { ReadTheme, resolveTheme, THEMES } from './readThemes';
 import { Segment } from '../lib/types';
+import { fontFamily } from './fonts';
 import { C, Chip, Dim, Header } from './kit';
 
 /** Reader view: the original chapter text, or the narration script Gemini prepared. */
@@ -15,7 +16,16 @@ export function TextScreen(p: { bookId: string; index: number; onBack: () => voi
   const [mode, setMode] = useState<'original' | 'script'>('original');
   const [size, setSize] = useState(18);
   const [theme, setTheme] = useState<ReadTheme>(THEMES.dark);
-  useEffect(() => void loadSettings().then((c) => { setTheme(resolveTheme(c.readTheme)); setSize(c.readFontSize); }), []);
+  const [look, setLook] = useState({ family: fontFamily('serif'), lh: 1.6, margin: 20 });
+  useEffect(
+    () =>
+      void loadSettings().then((c) => {
+        setTheme(resolveTheme(c.readTheme));
+        setSize(c.readFontSize);
+        setLook({ family: fontFamily(c.readFont), lh: c.readLineHeight || 1.6, margin: c.readMargin ?? 20 });
+      }),
+    []
+  );
 
   useEffect(() => {
     (async () => {
@@ -38,12 +48,12 @@ export function TextScreen(p: { bookId: string; index: number; onBack: () => voi
         <Chip label="A−" onPress={() => setSize((s) => Math.max(13, s - 2))} />
         <Chip label="A+" onPress={() => setSize((s) => Math.min(30, s + 2))} />
       </View>
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+      <ScrollView contentContainerStyle={{ paddingVertical: 20, paddingHorizontal: look.margin, paddingBottom: 60 }}>
         {mode === 'original' ? (
-          <Text selectable style={{ color: theme.text, fontSize: size, lineHeight: size * 1.6 }}>{original}</Text>
+          <Text selectable style={{ color: theme.text, fontSize: size, lineHeight: Math.round(size * look.lh), fontFamily: look.family }}>{original}</Text>
         ) : script ? (
           script.map((s, i) => (
-            <Text key={i} selectable style={{ color: s.speaker === 'DIALOGUE' ? theme.heading : theme.text, fontSize: size, lineHeight: size * 1.55, marginBottom: 10 }}>
+            <Text key={i} selectable style={{ color: s.speaker === 'DIALOGUE' ? theme.heading : theme.text, fontSize: size, lineHeight: Math.round(size * look.lh), marginBottom: 10, fontFamily: look.family }}>
               {s.style ? <Text style={{ color: theme.body, fontSize: 12 }}>[{s.style}] </Text> : null}
               {s.speaker === 'DIALOGUE' ? `“${s.text}”` : s.text}
             </Text>

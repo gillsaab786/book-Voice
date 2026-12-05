@@ -4,7 +4,7 @@ import { decodeEntities, firstHeading, htmlToText } from './html';
 import { decodeUtf8 } from './bytes';
 
 export type ParsedChapter = { title: string; text: string };
-export type ParsedBook = { title: string; author?: string; chapters: ParsedChapter[] };
+export type ParsedBook = { title: string; author?: string; chapters: ParsedChapter[]; cover?: { bytes: Uint8Array; ext: string } };
 
 const attr = (tag: string, name: string) => {
   const m = new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, 'i').exec(tag);
@@ -103,7 +103,30 @@ export async function parseEpub(bytes: Uint8Array): Promise<ParsedBook> {
     chapters.push({ title, text });
   }
   if (!chapters.length) throw new Error('No readable text found in this EPUB (it may be DRM-protected).');
-  return { title: meta('title') || 'Untitled', author: meta('creator'), chapters };
+  return { title: meta('title') || 'Untitled', author: meta('creator'), chapters, cover: await epubCover(zip, opf, manifest) };
+}
+
+/** The book's cover picture: EPUB 3 "cover-image", EPUB 2 <meta name="cover">, or an image named cover. */
+async function epubCover(zip: JSZip, opf: string, manifest: Map<string, { href: string; type: string; props: string }>) {
+  const items = [...manifest.entries()];
+  const isImage = (t: string) => /^image\/(jpe?g|png|webp|gif)$/i.test(t);
+  let item = items.find(([, i]) => /\bcover-image\b/.test(i.props) && isImage(i.type))?.[1];
+  if (!item) {
+    const metaTag = [...opf.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]).find((t) => attr(t, 'name') === 'cover');
+    const id = metaTag && attr(metaTag, 'content');
+    const byId = id ? manifest.get(id) : undefined;
+    if (byId && isImage(byId.type)) item = byId;
+  }
+  if (!item) item = items.find(([id, i]) => isImage(i.type) && /cover/i.test(`${id} ${i.href}`))?.[1];
+  if (!item) return undefined;
+  try {
+    const bytes = await zipFile(zip, item.href)?.async('uint8array');
+    if (!bytes || bytes.length < 500) return undefined;
+    const ext = /png/i.test(item.type) ? 'png' : /webp/i.test(item.type) ? 'webp' : /gif/i.test(item.type) ? 'gif' : 'jpg';
+    return { bytes, ext };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function parseDocx(bytes: Uint8Array): Promise<ParsedBook> {

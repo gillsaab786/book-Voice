@@ -1,5 +1,6 @@
 import { AudioPlaylist, AudioPlaylistStatus, createAudioPlaylist, setAudioModeAsync } from 'expo-audio';
-import { chapterAudioFile, loadBook, loadSettings, onBookSaved, saveBook, saveSettings } from './storage';
+import { chapterAudioFile, loadBook, loadSettings, onBookSaved, saveSettings, updateBook } from './storage';
+import { coverUri } from './covers';
 import { Book } from './types';
 import { listening } from './listening';
 
@@ -40,12 +41,22 @@ class Playback {
   private modeSet = false;
   /** Reached the end of what's recorded while the book is still converting: play the next chapter when it lands. */
   private waitingNext = false;
+  /** played something since the last save (for "last listened") */
+  private heard = false;
   state: PlayState = { chapter: -1, playing: false, time: 0, duration: 0, rate: 1 };
 
   constructor() {
     // newly finished chapters join the queue while you listen
     onBookSaved((b) => {
       if (!this.pl || b.id !== this.state.book?.id) return;
+      // keep the player's copy fresh (bookmarks, cover, newly recorded chapters)
+      const newCover = b.cover !== this.state.book.cover;
+      this.emit({ book: b });
+      if (newCover) {
+        try {
+          this.pl.updateLockScreenMetadata(this.meta(b, this.state.chapter));
+        } catch {}
+      }
       const last = this.map[this.map.length - 1] ?? -1;
       for (let i = last + 1; i < b.chapters.length; i++) {
         if (b.chapters[i].status !== 'done') break;
@@ -120,7 +131,7 @@ class Playback {
   }
 
   private meta(book: Book, chapter: number) {
-    return { title: book.chapters[chapter]?.title, artist: book.title, albumTitle: book.author };
+    return { title: book.chapters[chapter]?.title, artist: book.title, albumTitle: book.author, artworkUrl: coverUri(book) };
   }
 
   /** Play a chapter (resumes from your saved spot in that chapter unless startAt is given). */
@@ -277,9 +288,9 @@ class Playback {
     if (!b || this.state.chapter < 0) return;
     this.lastSave = Date.now();
     try {
-      const fresh = await loadBook(b.id);
-      fresh.position = { chapter: this.state.chapter, time: Math.max(0, this.state.time - 2) };
-      saveBook(fresh);
+      const position = { chapter: this.state.chapter, time: Math.max(0, this.state.time - 2) };
+      await updateBook(b.id, this.state.playing || this.heard ? { position, lastPlayedAt: Date.now() } : { position });
+      this.heard = false;
     } catch {}
   }
 
@@ -313,6 +324,7 @@ class Playback {
       return;
     }
     const chapter = this.map[st.currentIndex] ?? this.state.chapter;
+    if (st.playing) this.heard = true;
     this.emit({ playing: st.playing, time: st.currentTime, duration: st.duration || this.state.duration, chapter });
     if (Date.now() - this.lastSave > 5000 && st.playing) void this.savePosition();
     if (st.didJustFinish && st.currentIndex === this.map.length - 1) {

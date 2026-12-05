@@ -11,6 +11,8 @@ import { playback } from '../lib/playback';
 import { bookAudioBytes, loadSettings } from '../lib/storage';
 import { Chapter } from '../lib/types';
 import { useBook, useConverter, usePlayback } from './hooks';
+import { listenFraction } from '../lib/bookStats';
+import { Cover } from './Cover';
 import { Bar, Btn, C, Card, Dim, Header } from './kit';
 
 export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () => void; openText: (i: number) => void }) {
@@ -84,11 +86,17 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
         keyExtractor={(c) => c.id}
         ListHeaderComponent={
           <View>
-            <Text style={{ color: C.text, fontSize: 24, fontWeight: '800' }}>{book.title}</Text>
-            {book.author ? <Dim style={{ fontSize: 15, marginTop: 2 }}>{book.author}</Dim> : null}
-            <Dim style={{ marginTop: 6 }}>
-              {done}/{total} chapters recorded{dur ? ` · ${formatDuration(dur)}` : ''}{done ? ` · ${formatBytes(bookAudioBytes(book))}` : ''}
-            </Dim>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+              <Cover book={book} width={104} radius={8} />
+              <View style={{ flex: 1, marginLeft: 14 }}>
+                <Text style={{ color: C.text, fontSize: 22, fontWeight: '800' }} numberOfLines={4}>{book.title}</Text>
+                {book.author ? <Dim style={{ fontSize: 15, marginTop: 2 }} numberOfLines={2}>{book.author}</Dim> : null}
+                <Dim style={{ marginTop: 6 }}>
+                  {done}/{total} chapters recorded{dur ? ` · ${formatDuration(dur)}` : ''}{done ? ` · ${formatBytes(bookAudioBytes(book))}` : ''}
+                </Dim>
+                {book.position && done ? <Dim style={{ marginTop: 2, color: C.accent }}>{Math.round(listenFraction(book) * 100)}% listened</Dim> : null}
+              </View>
+            </View>
             <Card style={{ marginTop: 14 }}>
               <Pressable onPress={() => setPick(true)}>
                 <Dim style={{ marginBottom: 10 }} numberOfLines={2}>Voice: {voice}  <Text style={{ color: C.accent }}>Change</Text></Dim>

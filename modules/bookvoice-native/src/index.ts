@@ -7,6 +7,8 @@ type Native = {
   listVoices(): Promise<DeviceVoice[]>;
   synthesize(text: string, voiceId: string, rate: number, pitch: number, outPath: string): Promise<{ path: string; sampleRate: number }>;
   pdfText(path: string): Promise<string[]>;
+  pdfCover?(path: string, outPath: string, width: number): Promise<boolean>;
+  drawCover?(title: string, author: string, top: string, bottom: string, outPath: string): Promise<boolean>;
 };
 
 const mod = requireOptionalNativeModule<Native>('BookVoiceNative');
@@ -30,4 +32,24 @@ export async function synthesizeToFile(text: string, voiceId: string, rate: numb
 export async function pdfPagesText(path: string): Promise<string[]> {
   if (!mod) throw new Error('PDF reading on the phone is not available in this build');
   return mod.pdfText(path);
+}
+
+/** Draws a PDF's first page into a JPEG (for its cover). False when it can't. */
+export async function pdfCoverImage(path: string, outPath: string, width = 600): Promise<boolean> {
+  if (!mod?.pdfCover) return false;
+  try {
+    return await mod.pdfCover(path, outPath, width);
+  } catch {
+    return false;
+  }
+}
+
+/** Draws a plain cover (gradient + title) into a JPEG, for the lock screen. False when it can't. */
+export async function drawCoverImage(title: string, author: string, colors: [string, string], outPath: string): Promise<boolean> {
+  if (!mod?.drawCover) return false;
+  try {
+    return await mod.drawCover(title, author, colors[0], colors[1], outPath);
+  } catch {
+    return false;
+  }
 }

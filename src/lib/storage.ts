@@ -69,7 +69,25 @@ export const onBookSaved = (fn: (b: Book) => void) => {
   return () => void listeners.delete(fn);
 };
 
+/**
+ * Your own changes to a book (place, bookmarks, folder, title, cover…). The converter keeps its own copy of a
+ * book while it records and saves it often; these edits are laid over every save so they're never lost.
+ */
+const userEdits = new Map<string, Partial<Book>>();
+
+/** Change a book from the app (not the converter): reads the latest copy, applies the change and saves. */
+export async function updateBook(id: string, patch: Partial<Book> | ((b: Book) => Partial<Book>)): Promise<Book> {
+  const b = await loadBook(id);
+  const change = typeof patch === 'function' ? patch(b) : patch;
+  userEdits.set(id, { ...userEdits.get(id), ...change });
+  const nb = { ...b, ...change };
+  saveBook(nb);
+  return nb;
+}
+
 export function saveBook(b: Book) {
+  const edits = userEdits.get(b.id);
+  if (edits) Object.assign(b, edits);
   const f = bookJson(b.id);
   if (!f.exists) f.create();
   f.write(JSON.stringify(b));
@@ -77,6 +95,7 @@ export function saveBook(b: Book) {
 }
 
 export function deleteBook(id: string) {
+  userEdits.delete(id);
   const d = new Directory(booksDir(), id);
   if (d.exists) d.delete();
 }

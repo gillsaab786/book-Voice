@@ -345,6 +345,29 @@
             }
           }
         ]
+      ],
+      [
+        "expo-share-intent",
+        {
+          "iosActivationRules": {
+            "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
+            "NSExtensionActivationSupportsWebPageWithMaxCount": 1,
+            "NSExtensionActivationSupportsText": true,
+            "NSExtensionActivationSupportsFileWithMaxCount": 10
+          },
+          "androidIntentFilters": [
+            "text/*",
+            "application/pdf",
+            "application/epub+zip",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/octet-stream"
+          ],
+          "androidMultiIntentFilters": [
+            "application/pdf",
+            "application/epub+zip",
+            "application/octet-stream"
+          ]
+        }
       ]
     ],
     "scheme": "bookvoice"

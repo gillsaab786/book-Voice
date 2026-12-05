@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import AVFoundation
 import PDFKit
+import UIKit
 
 /// Phone voices rendered to a WAV file (fast, unlimited, offline) and PDF text extraction.
 public class BookVoiceNativeModule: Module {
@@ -37,6 +38,54 @@ public class BookVoiceNativeModule: Module {
       }
       return pages
     }
+
+    // The first page of a PDF as a JPEG, for the book's cover.
+    AsyncFunction("pdfCover") { (path: String, outPath: String, width: Double) -> Bool in
+      let url: URL = path.hasPrefix("file://") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
+      guard let doc = PDFDocument(url: url), let page = doc.page(at: 0) else { return false }
+      let box = page.bounds(for: .mediaBox)
+      if box.width <= 0 || box.height <= 0 { return false }
+      let w = CGFloat(max(64.0, width))
+      let image = page.thumbnail(of: CGSize(width: w, height: w * box.height / box.width), for: .mediaBox)
+      guard let data = image.jpegData(compressionQuality: 0.85) else { return false }
+      let out: URL = outPath.hasPrefix("file://") ? (URL(string: outPath) ?? URL(fileURLWithPath: outPath)) : URL(fileURLWithPath: outPath)
+      try data.write(to: out)
+      return true
+    }
+
+    // A simple cover (colour gradient + title) for books that have no picture, so the lock screen shows one too.
+    AsyncFunction("drawCover") { (title: String, author: String, top: String, bottom: String, outPath: String) -> Bool in
+      let size = CGSize(width: 600, height: 900)
+      let format = UIGraphicsImageRendererFormat()
+      format.scale = 1
+      let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+        let colors = [BookVoiceNativeModule.hexColor(top).cgColor, BookVoiceNativeModule.hexColor(bottom).cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+          ctx.cgContext.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: size.width, y: size.height), options: [])
+        }
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byWordWrapping
+        let titleFont = UIFont(name: "Georgia-Bold", size: 66) ?? UIFont.boldSystemFont(ofSize: 66)
+        let titleText = NSAttributedString(string: title, attributes: [.font: titleFont, .foregroundColor: UIColor.white, .paragraphStyle: para])
+        titleText.draw(with: CGRect(x: 52, y: 110, width: size.width - 104, height: 560), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+        if !author.isEmpty {
+          let authorFont = UIFont.systemFont(ofSize: 34, weight: .semibold)
+          let authorText = NSAttributedString(string: author, attributes: [.font: authorFont, .foregroundColor: UIColor(white: 1, alpha: 0.8), .paragraphStyle: para])
+          authorText.draw(with: CGRect(x: 52, y: size.height - 150, width: size.width - 104, height: 90), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+        }
+      }
+      guard let data = image.jpegData(compressionQuality: 0.88) else { return false }
+      let out: URL = outPath.hasPrefix("file://") ? (URL(string: outPath) ?? URL(fileURLWithPath: outPath)) : URL(fileURLWithPath: outPath)
+      try data.write(to: out)
+      return true
+    }
+  }
+
+  static func hexColor(_ hex: String) -> UIColor {
+    var s = hex.trimmingCharacters(in: .whitespaces)
+    if s.hasPrefix("#") { s.removeFirst() }
+    guard s.count == 6, let v = UInt32(s, radix: 16) else { return UIColor.darkGray }
+    return UIColor(red: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
   }
 
   private func render(text: String, voiceId: String, rate: Double, pitch: Double, outPath: String, promise: Promise) {

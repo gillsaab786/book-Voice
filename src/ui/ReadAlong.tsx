@@ -1,13 +1,11 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Dimensions, FlatList, Platform, Pressable, Text, View } from 'react-native';
+import { Animated, Dimensions, FlatList, Pressable, Text, View } from 'react-native';
 import { chapterScriptFile, chapterTimingFile, loadBook } from '../lib/storage';
 import { Cue, cueAt, cuesFromScript, wordAt } from '../lib/timing';
 import { Dim } from './kit';
 import { ReadTheme } from './readThemes';
 
 type Para = { first: number; last: number };
-
-const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: undefined });
 
 /** The book page that follows the voice: current sentence lit, current word marked, auto-scrolling. */
 export function ReadAlong(p: {
@@ -16,6 +14,10 @@ export function ReadAlong(p: {
   time: number;
   duration: number;
   fontSize: number;
+  /** reading font family, line height (× text size) and side margins */
+  fontFamily?: string;
+  lineHeight?: number;
+  margin?: number;
   theme: ReadTheme;
   onSeek: (t: number) => void;
   onDoubleTap: (side: 'left' | 'right') => void;
@@ -103,8 +105,8 @@ export function ReadAlong(p: {
         ref={list}
         data={paras}
         keyExtractor={(x) => String(x.first)}
-        contentContainerStyle={{ paddingHorizontal: 22, paddingTop: 12, paddingBottom: 220 }}
-        ListHeaderComponent={<Text style={{ color: p.theme.heading, fontSize: p.fontSize * 0.8, fontWeight: '800', marginBottom: 18 }}>{title}</Text>}
+        contentContainerStyle={{ paddingHorizontal: p.margin ?? 22, paddingTop: 12, paddingBottom: 220 }}
+        ListHeaderComponent={<Text style={{ color: p.theme.heading, fontSize: p.fontSize * 0.8, fontWeight: '800', marginBottom: 18, fontFamily: p.fontFamily }}>{title}</Text>}
         onScrollBeginDrag={() => (userScrollAt.current = Date.now())}
         onScrollToIndexFailed={(e) => {
           list.current?.scrollToOffset({ offset: e.averageItemLength * e.index, animated: false });
@@ -119,6 +121,8 @@ export function ReadAlong(p: {
             active={index === activePara ? active : -1}
             word={index === activePara ? word : -1}
             fontSize={p.fontSize}
+            fontFamily={p.fontFamily}
+            lineHeight={p.lineHeight ?? 1.62}
             theme={p.theme}
             onSentence={(t, x) => tap(x, () => p.onSeek(t))}
             onBlank={(x) => tap(x)}
@@ -146,6 +150,8 @@ const Paragraph = memo(function Paragraph(p: {
   active: number;
   word: number;
   fontSize: number;
+  fontFamily?: string;
+  lineHeight: number;
   theme: ReadTheme;
   onSentence: (t: number, pageX: number) => void;
   onBlank: (pageX: number) => void;
@@ -179,8 +185,8 @@ const Paragraph = memo(function Paragraph(p: {
       <Text
         style={{
           fontSize: fs,
-          lineHeight: Math.round(fs * 1.62),
-          fontFamily: SERIF,
+          lineHeight: Math.round(fs * p.lineHeight),
+          fontFamily: p.fontFamily,
           color: p.theme.body,
           ...(isDialogue ? { fontStyle: 'italic' as const } : {}),
         }}

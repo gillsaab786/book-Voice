@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { playback, SKIP_SEC } from '../lib/playback';
 import { usePlayback } from './hooks';
+import { Cover } from './Cover';
 import { Bar, C, Glass } from './kit';
 import { formatDuration } from '../lib/bytes';
 
@@ -13,7 +14,8 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
     <Pressable onPress={onOpen} style={{ paddingHorizontal: 10, paddingBottom: 6 }}>
       <Glass interactive radius={22} style={{ overflow: 'hidden' }}>
       <Bar value={p.duration ? p.time / p.duration : 0} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', padding: 10 }}>
+        <Cover book={p.book} width={32} radius={4} style={{ marginRight: 10 }} />
         <View style={{ flex: 1 }}>
           <Text numberOfLines={1} style={{ color: C.text, fontWeight: '700' }}>{ch?.title}</Text>
           <Text numberOfLines={1} style={{ color: C.dim, fontSize: 12 }}>{p.waiting ? 'Next chapter is being recorded — it’ll play when ready' : p.playing ? (p.sleepLabel ? `☾ ${p.sleepLabel} · ${p.book.title}` : p.book.title) : `Paused · ${formatDuration(p.time)} · tap ▶ to continue`}</Text>

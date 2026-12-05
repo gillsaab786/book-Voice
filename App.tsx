@@ -1,3 +1,5 @@
+import * as Font from 'expo-font';
+import { useShareIntent, type ShareIntent } from 'expo-share-intent';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
 import { AppState, BackHandler, Linking, View } from 'react-native';
@@ -36,12 +38,21 @@ export default function App() {
   const [stack, setStack] = useState<Route[]>([{ name: 'library' }]);
   const [ready, setReady] = useState(false);
   const [theme, setTheme] = useState(0); // bumps when the accent colour changes
+  // Books, web links and text shared to BookVoice from other apps (share sheet).
+  const share = useShareIntent({ resetOnBackground: true });
+  const [incoming, setIncoming] = useState<ShareIntent | null>(null);
   const route = stack[stack.length - 1];
   const push = (r: Route) => setStack((s) => [...s, r]);
   const back = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
 
   useEffect(() => {
-    void loadSettings().then((s) => {
+    // Reading fonts (open licence, bundled): loaded before the first screen so pages never jump.
+    const fonts = Font.loadAsync({
+      BVSans: require('./assets/fonts/Inter-Regular.ttf'),
+      BVAtkinson: require('./assets/fonts/AtkinsonHyperlegible-Regular.ttf'),
+      BVDyslexic: require('./assets/fonts/OpenDyslexic-Regular.otf'),
+    }).catch(() => {});
+    void Promise.all([loadSettings(), fonts]).then(([s]) => {
       setAccent(s.accent);
       setReady(true);
     });
@@ -52,6 +63,7 @@ export default function App() {
     }
     const onUrl = (url: string | null | undefined) => {
       if (url?.startsWith('bookvoice://queue')) return push({ name: 'queue' });
+      if (url?.includes('dataUrl=')) return; // a share from another app (handled by useShareIntent)
       void handleRemoteUrl(url);
     };
     // Pick up exactly where you left off, and obey Siri Shortcut / deep-link commands.
@@ -63,6 +75,13 @@ export default function App() {
       app.remove();
     };
   }, []);
+
+  useEffect(() => {
+    if (!ready || !share.hasShareIntent) return;
+    setIncoming(share.shareIntent);
+    share.resetShareIntent();
+    setStack([{ name: 'library' }]);
+  }, [ready, share.hasShareIntent]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -85,6 +104,9 @@ export default function App() {
           openBook={(id) => push({ name: 'book', id })}
           openSettings={() => push({ name: 'settings' })}
           openQueue={() => push({ name: 'queue' })}
+          openPlayer={() => push({ name: 'player' })}
+          incoming={incoming}
+          onIncomingDone={() => setIncoming(null)}
         />
       );
       break;

@@ -1,5 +1,6 @@
 import React from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 
 /** Accent colours (Settings ▸ Appearance). Each has matching app icons. Keep in sync with tools/make_icons.py. */
@@ -122,6 +123,82 @@ export function Header(p: { title: string; onBack?: () => void; right?: React.Re
       <Text style={s.title} numberOfLines={1}>{p.title}</Text>
       <View style={{ flexDirection: 'row', gap: 8 }}>{p.right}</View>
     </View>
+  );
+}
+
+/** A panel that slides up from the bottom; tap outside to close. */
+export function Sheet(p: { title?: string; onClose: () => void; children: React.ReactNode; bg?: string; text?: string; scroll?: boolean; maxHeight?: string | number }) {
+  const insets = useSafeAreaInsets();
+  const body = p.scroll ? <ScrollView keyboardShouldPersistTaps="handled">{p.children}</ScrollView> : p.children;
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={p.onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <Pressable onPress={p.onClose} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' }} />
+        <View
+          style={{
+            backgroundColor: p.bg || '#141416', borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 8,
+            paddingHorizontal: 16, paddingBottom: Math.max(16, insets.bottom + 8), maxHeight: (p.maxHeight ?? '82%') as any,
+            borderTopWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.14)',
+          }}
+        >
+          <View style={{ alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: 'rgba(128,128,128,0.5)', marginBottom: 10 }} />
+          {p.title ? <Text style={{ color: p.text || C.text, fontSize: 18, fontWeight: '800', marginBottom: 12 }}>{p.title}</Text> : null}
+          {body}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+/** Asks for a line (or a few lines) of text. Works on Android too (Alert.prompt is iPhone-only). */
+export function Prompt(p: {
+  title: string; message?: string; initial?: string; placeholder?: string; ok?: string; multiline?: boolean;
+  keyboardType?: TextInputProps['keyboardType']; onDone: (text: string | null) => void;
+}) {
+  const [v, setV] = React.useState(p.initial || '');
+  return (
+    <Sheet title={p.title} onClose={() => p.onDone(null)}>
+      {p.message ? <Dim style={{ marginBottom: 10 }}>{p.message}</Dim> : null}
+      <Field
+        autoFocus
+        value={v}
+        onChangeText={setV}
+        placeholder={p.placeholder}
+        multiline={p.multiline}
+        keyboardType={p.keyboardType}
+        autoCapitalize={p.keyboardType === 'url' ? 'none' : 'sentences'}
+        autoCorrect={p.keyboardType !== 'url'}
+        style={p.multiline ? { minHeight: 160, maxHeight: 320 } : undefined}
+        onSubmitEditing={p.multiline ? undefined : () => p.onDone(v.trim() || null)}
+        returnKeyType={p.multiline ? 'default' : 'done'}
+      />
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Btn style={{ flex: 1 }} kind="ghost" title="Cancel" onPress={() => p.onDone(null)} />
+        <Btn style={{ flex: 1 }} title={p.ok || 'OK'} disabled={!v.trim()} onPress={() => p.onDone(v.trim())} />
+      </View>
+    </Sheet>
+  );
+}
+
+/** A list of choices in a sheet (one tap each). */
+export function Choices(p: { title?: string; options: { label: string; onPress: () => void; danger?: boolean; hint?: string }[]; onClose: () => void }) {
+  return (
+    <Sheet title={p.title} onClose={p.onClose} scroll>
+      {p.options.map((o, i) => (
+        <Pressable
+          key={i}
+          onPress={() => {
+            p.onClose();
+            // iPhone can't show the next sheet, alert or file picker while this one is still sliding away
+            setTimeout(o.onPress, Platform.OS === 'ios' ? 420 : 0);
+          }}
+          style={({ pressed }) => ({ paddingVertical: 14, borderBottomWidth: i < p.options.length - 1 ? StyleSheet.hairlineWidth : 0, borderColor: C.line, opacity: pressed ? 0.5 : 1 })}
+        >
+          <Text style={{ color: o.danger ? C.red : C.text, fontSize: 16, fontWeight: '600' }}>{o.label}</Text>
+          {o.hint ? <Dim style={{ marginTop: 2 }}>{o.hint}</Dim> : null}
+        </Pressable>
+      ))}
+    </Sheet>
   );
 }
 
