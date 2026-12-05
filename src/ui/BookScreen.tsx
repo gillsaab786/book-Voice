@@ -14,6 +14,7 @@ import { useBook, useConverter, usePlayback } from './hooks';
 import { listenFraction } from '../lib/bookStats';
 import { Cover } from './Cover';
 import { BookmarksList, PronounceSheet } from './BookTools';
+import { AskSheet, PodcastChoices, RecapSheet } from './Companion';
 import { Bar, Btn, C, Card, Dim, Header, Sheet } from './kit';
 
 export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () => void; openText: (i: number) => void }) {
@@ -23,7 +24,8 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
   const [voice, setVoice] = useState('');
   const [exporting, setExporting] = useState<string | null>(null);
   const [pick, setPick] = useState(false);
-  const [tool, setTool] = useState<null | 'marks' | 'say'>(null);
+  const [tool, setTool] = useState<null | 'marks' | 'say' | 'ask' | 'recap' | 'podcast'>(null);
+  const [status, setStatus] = useState<string | null>(null);
   useEffect(() => void loadSettings().then((s) => setVoice(profileLabel(book?.profile || profileFromSettings(s)))), [book?.profile, pick]);
   if (!book) return <Header title="" onBack={p.onBack} />;
 
@@ -129,6 +131,12 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
                 </View>
               )}
             </Card>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+              <Btn small kind="ghost" style={{ flex: 1 }} title="✨ Ask the book" onPress={() => setTool('ask')} />
+              <Btn small kind="ghost" style={{ flex: 1 }} title="🎙 Podcast" onPress={() => setTool('podcast')} />
+              {book.position ? <Btn small kind="ghost" style={{ flex: 1 }} title="↺ Recap" onPress={() => setTool('recap')} /> : null}
+            </View>
+            {status ? <Dim style={{ marginBottom: 8, color: C.accent }}>{status}</Dim> : null}
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
               <Btn small kind="ghost" style={{ flex: 1 }} title={`🔖 Bookmarks${book.bookmarks?.length ? ` · ${book.bookmarks.length}` : ''}`} onPress={() => setTool('marks')} />
               <Btn small kind="ghost" style={{ flex: 1 }} title={`🗣 Pronunciations${book.pronounce?.length ? ` · ${book.pronounce.length}` : ''}`} onPress={() => setTool('say')} />
@@ -152,6 +160,20 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
       />
       {pick ? <ConvertSheet bookIds={[book.id]} onClose={() => setPick(false)} /> : null}
       {tool === 'say' ? <PronounceSheet book={book} onClose={() => setTool(null)} /> : null}
+      {tool === 'ask' ? <AskSheet book={book} onClose={() => setTool(null)} onListen={p.openPlayer} /> : null}
+      {tool === 'recap' ? <RecapSheet book={book} onClose={() => setTool(null)} onContinue={() => void resume()} /> : null}
+      {tool === 'podcast' ? (
+        <PodcastChoices
+          book={book}
+          chapter={book.position?.chapter ?? 0}
+          onClose={() => setTool(null)}
+          onStatus={setStatus}
+          onMade={(id) => {
+            void playback.listenNow(id, 0);
+            p.openPlayer();
+          }}
+        />
+      ) : null}
       {tool === 'marks' ? (
         <Sheet title="Bookmarks & notes" onClose={() => setTool(null)} maxHeight="80%">
           <BookmarksList

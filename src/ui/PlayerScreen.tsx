@@ -14,6 +14,8 @@ import { Cover } from './Cover';
 import { fontFamily, LINE_HEIGHTS, MARGINS, READ_FONTS } from './fonts';
 import { usePlayback } from './hooks';
 import { BookmarksList } from './BookTools';
+import { AskSheet, PodcastChoices, RecapSheet } from './Companion';
+import { needsRecap } from '../lib/companion';
 import { Dim, Header, Prompt, Sheet } from './kit';
 import { ReadAlong } from './ReadAlong';
 import { SleepPanel } from './SleepPanel';
@@ -41,6 +43,16 @@ export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string,
   const [showChapters, setShowChapters] = useState<false | 'chapters' | 'marks'>(false);
   const [toast, setToast] = useState<{ id: string; text: string } | null>(null);
   const [noteFor, setNoteFor] = useState<string | null>(null);
+  const [extra, setExtra] = useState<null | 'ask' | 'recap' | 'podcast'>(null);
+  const [busyNote, setBusyNote] = useState<string | null>(null);
+  // back after a few days: offer "Previously…" once
+  const offered = useRef('');
+  useEffect(() => {
+    const b = st.book;
+    if (!b || !cfg || offered.current === b.id) return;
+    offered.current = b.id;
+    if (needsRecap(b, cfg.recapDays ?? 3)) setExtra('recap');
+  }, [st.book?.id, !!cfg]);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mark = async (withNote: boolean) => {
     const bm = await playback.addBookmark();
@@ -180,6 +192,9 @@ export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string,
           <Pill label={st.sleepLabel ? `☾ ${st.sleepLabel}` : '☾ Sleep'} onPress={() => setShowSleep((v) => !v)} on={!!st.sleepLabel || showSleep} />
           <Pill label="🔖" onPress={() => void mark(false)} onLongPress={() => void mark(true)} />
           <Pill label="☰ Chapters" onPress={() => setShowChapters('chapters')} />
+          <Pill label="✨ Ask" onPress={() => setExtra('ask')} />
+          <Pill label="🎙" onPress={() => setExtra('podcast')} />
+          <Pill label="↺ Recap" onPress={() => setExtra('recap')} />
           <Pill label="Text" onPress={() => p.openText(book.id, st.chapter)} />
         </View>
         {!coverView ? (
@@ -213,6 +228,23 @@ export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string,
             setNoteFor(null);
             if (t) void playback.editBookmark(book.id, id, { note: t });
           }}
+        />
+      ) : null}
+      {busyNote ? (
+        <View style={{ position: 'absolute', left: 16, right: 16, top: insets.top + 56, backgroundColor: 'rgba(28,28,30,0.96)', borderRadius: 14, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <ActivityIndicator color="#FF9F0A" />
+          <Text style={{ color: '#fff', flex: 1, fontSize: 13 }}>{busyNote}</Text>
+        </View>
+      ) : null}
+      {extra === 'ask' ? <AskSheet book={book} onClose={() => setExtra(null)} /> : null}
+      {extra === 'recap' ? <RecapSheet book={book} onClose={() => setExtra(null)} onContinue={() => playback.play()} /> : null}
+      {extra === 'podcast' ? (
+        <PodcastChoices
+          book={book}
+          chapter={st.chapter}
+          onClose={() => setExtra(null)}
+          onStatus={setBusyNote}
+          onMade={(id) => void playback.listenNow(id, 0)}
         />
       ) : null}
       {showChapters ? <ChapterSheet book={book} current={st.chapter} theme={pageTheme} tab={showChapters} onTab={setShowChapters} onClose={() => setShowChapters(false)} /> : null}
@@ -408,6 +440,12 @@ function LookSheet(p: { cfg: Settings; set: (x: Partial<Settings>) => void; them
       <H>Extra dimming {Math.round(cfg.readDim * 100)}%</H>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {[0, 0.2, 0.35, 0.5, 0.65].map((d) => <Opt key={d} label={d ? `${Math.round(d * 100)}%` : 'Off'} on={Math.abs(cfg.readDim - d) < 0.01} onPress={() => set({ readDim: d })} />)}
+      </View>
+      <H>“Previously…” recap when you come back after</H>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {[[0, 'Never'], [1, '1 day'], [3, '3 days'], [7, 'A week']].map(([d, label]) => (
+          <Opt key={d} label={label as string} on={(cfg.recapDays ?? 3) === d} onPress={() => set({ recapDays: d as number })} />
+        ))}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 14 }}>
         <Text style={{ color: theme.panelText, flex: 1 }}>Keep screen on while reading along</Text>

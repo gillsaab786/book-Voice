@@ -13,6 +13,8 @@ import { playback } from '../lib/playback';
 import { deleteBook, loadSettings, saveSettings, updateBook } from '../lib/storage';
 import { Book, Settings } from '../lib/types';
 import { ConvertSheet } from './ConvertSheet';
+import { RecapSheet } from './Companion';
+import { needsRecap } from '../lib/companion';
 import { Cover, Ring } from './Cover';
 import { useBooks, useConverter, usePlayback } from './hooks';
 import { Bar, Btn, C, Card, Chip, Choices, Dim, Glass, Header, Prompt } from './kit';
@@ -44,7 +46,16 @@ export function LibraryScreen(p: {
   }>(null);
   const [adding, setAdding] = useState(false);
 
-  useEffect(() => void loadSettings().then((s) => setSort(s.librarySort || 'recent')), []);
+  const [recapDays, setRecapDays] = useState(3);
+  const [recap, setRecap] = useState<Book | null>(null);
+  useEffect(
+    () =>
+      void loadSettings().then((s) => {
+        setSort(s.librarySort || 'recent');
+        setRecapDays(s.recapDays ?? 3);
+      }),
+    []
+  );
   // Give every book a cover (EPUB cover, PDF first page, or a drawn one), one at a time.
   useEffect(() => {
     let alive = true;
@@ -227,7 +238,15 @@ export function LibraryScreen(p: {
                 <Text style={{ color: C.text, fontWeight: '700' }}>{status}</Text>
               </Card>
             ) : null}
-            {current && !query ? <ContinueCard book={current} playing={play.book?.id === current.id && play.playing} onResume={() => (play.book?.id === current.id && play.playing ? playback.pause() : void resume(current, false))} onOpen={() => p.openBook(current.id)} /> : null}
+            {current && !query ? (
+              <ContinueCard
+                book={current}
+                playing={play.book?.id === current.id && play.playing}
+                onRecap={needsRecap(current, recapDays) ? () => setRecap(current) : undefined}
+                onResume={() => (play.book?.id === current.id && play.playing ? playback.pause() : void resume(current, false))}
+                onOpen={() => p.openBook(current.id)}
+              />
+            ) : null}
             {active.length ? (
               <Pressable onPress={p.openQueue}>
                 <Glass style={{ padding: 12, marginBottom: 12 }}>
@@ -372,12 +391,13 @@ export function LibraryScreen(p: {
         />
       ) : null}
       {convert ? <ConvertSheet bookIds={convert} onClose={() => setConvert(null)} /> : null}
+      {recap ? <RecapSheet book={recap} onClose={() => setRecap(null)} onContinue={() => void resume(recap, false)} /> : null}
     </View>
   );
 }
 
 /** The big "pick up where you left off" card at the top of the library. */
-function ContinueCard(p: { book: Book; playing: boolean; onResume: () => void; onOpen: () => void }) {
+function ContinueCard(p: { book: Book; playing: boolean; onResume: () => void; onOpen: () => void; onRecap?: () => void }) {
   const b = p.book;
   const ch = b.position?.chapter ?? 0;
   const left = secondsLeft(b);
@@ -393,6 +413,11 @@ function ContinueCard(p: { book: Book; playing: boolean; onResume: () => void; o
             Chapter {ch + 1} of {b.chapters.length}{left > 60 ? ` · ${formatSpan(left)} left` : ''}
           </Dim>
           <Bar value={frac} />
+          {p.onRecap ? (
+            <Pressable onPress={p.onRecap} hitSlop={8} style={{ marginTop: 8 }}>
+              <Text style={{ color: C.accent, fontWeight: '700', fontSize: 13 }}>↺ Previously… hear a quick recap</Text>
+            </Pressable>
+          ) : null}
         </View>
         <Pressable onPress={p.onResume} hitSlop={10} style={{ marginLeft: 12, width: 50, height: 50, borderRadius: 25, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: C.onAccent, fontSize: 20, fontWeight: '900', marginLeft: p.playing ? 0 : 3 }}>{p.playing ? '❚❚' : '▶'}</Text>
