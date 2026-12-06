@@ -6,7 +6,10 @@ import { Settings } from '../lib/types';
 import { ICONS } from './iconList';
 import { ACCENTS, C, Card, Dim, H, Header, setAccent } from './kit';
 
-const DESIGN_NAMES: Record<string, string> = { Wave: 'Book wave', Listen: 'Headphones', Glass: 'Liquid glass', Moon: 'Night stories' };
+const DESIGN_NAMES: Record<string, string> = {
+  Wave: 'Book wave', Listen: 'Headphones', Glass: 'Liquid glass', Moon: 'Night stories',
+  Pages: 'Open book', Letter: 'Monogram', Vinyl: 'Vinyl', Spark: 'AI spark', Ribbon: 'Bookmark',
+};
 
 export function AppearanceScreen({ onBack, onAccentChange }: { onBack: () => void; onAccentChange: () => void }) {
   const [s, setS] = useState<Settings | null>(null);

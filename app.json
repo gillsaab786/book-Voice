@@ -55,6 +55,32 @@
       "expo-live-activity",
       "./plugins/withGlassLiveActivity",
       [
+        "expo-share-intent",
+        {
+          "iosActivationRules": {
+            "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
+            "NSExtensionActivationSupportsWebPageWithMaxCount": 1,
+            "NSExtensionActivationSupportsText": true,
+            "NSExtensionActivationSupportsFileWithMaxCount": 10,
+            "NSExtensionActivationSupportsMovieWithMaxCount": 1
+          },
+          "androidIntentFilters": [
+            "text/*",
+            "application/pdf",
+            "application/epub+zip",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/octet-stream",
+            "video/*",
+            "audio/*"
+          ],
+          "androidMultiIntentFilters": [
+            "application/pdf",
+            "application/epub+zip",
+            "application/octet-stream"
+          ]
+        }
+      ],
+      [
         "expo-alternate-app-icons",
         [
           {
@@ -344,34 +370,368 @@
               "foregroundImage": "./assets/icons/MoonSunset-fg.png",
               "backgroundColor": "#050507"
             }
+          },
+          {
+            "name": "PagesAmber",
+            "ios": "./assets/icons/PagesAmber.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PagesAmber-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "PagesCyanogen",
+            "ios": "./assets/icons/PagesCyanogen.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PagesCyanogen-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "PagesTeal",
+            "ios": "./assets/icons/PagesTeal.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PagesTeal-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "PagesRose",
+            "ios": "./assets/icons/PagesRose.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PagesRose-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "PagesPurple",
+            "ios": "./assets/icons/PagesPurple.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PagesPurple-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "PagesBlue",
+            "ios": "./assets/icons/PagesBlue.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PagesBlue-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "PagesGold",
+            "ios": "./assets/icons/PagesGold.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PagesGold-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "PagesGreen",
+            "ios": "./assets/icons/PagesGreen.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PagesGreen-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "PagesSunset",
+            "ios": "./assets/icons/PagesSunset.png",
+            "android": {
+              "foregroundImage": "./assets/icons/PagesSunset-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "LetterAmber",
+            "ios": "./assets/icons/LetterAmber.png",
+            "android": {
+              "foregroundImage": "./assets/icons/LetterAmber-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "LetterCyanogen",
+            "ios": "./assets/icons/LetterCyanogen.png",
+            "android": {
+              "foregroundImage": "./assets/icons/LetterCyanogen-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "LetterTeal",
+            "ios": "./assets/icons/LetterTeal.png",
+            "android": {
+              "foregroundImage": "./assets/icons/LetterTeal-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "LetterRose",
+            "ios": "./assets/icons/LetterRose.png",
+            "android": {
+              "foregroundImage": "./assets/icons/LetterRose-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "LetterPurple",
+            "ios": "./assets/icons/LetterPurple.png",
+            "android": {
+              "foregroundImage": "./assets/icons/LetterPurple-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "LetterBlue",
+            "ios": "./assets/icons/LetterBlue.png",
+            "android": {
+              "foregroundImage": "./assets/icons/LetterBlue-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "LetterGold",
+            "ios": "./assets/icons/LetterGold.png",
+            "android": {
+              "foregroundImage": "./assets/icons/LetterGold-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "LetterGreen",
+            "ios": "./assets/icons/LetterGreen.png",
+            "android": {
+              "foregroundImage": "./assets/icons/LetterGreen-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "LetterSunset",
+            "ios": "./assets/icons/LetterSunset.png",
+            "android": {
+              "foregroundImage": "./assets/icons/LetterSunset-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "VinylAmber",
+            "ios": "./assets/icons/VinylAmber.png",
+            "android": {
+              "foregroundImage": "./assets/icons/VinylAmber-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "VinylCyanogen",
+            "ios": "./assets/icons/VinylCyanogen.png",
+            "android": {
+              "foregroundImage": "./assets/icons/VinylCyanogen-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "VinylTeal",
+            "ios": "./assets/icons/VinylTeal.png",
+            "android": {
+              "foregroundImage": "./assets/icons/VinylTeal-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "VinylRose",
+            "ios": "./assets/icons/VinylRose.png",
+            "android": {
+              "foregroundImage": "./assets/icons/VinylRose-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "VinylPurple",
+            "ios": "./assets/icons/VinylPurple.png",
+            "android": {
+              "foregroundImage": "./assets/icons/VinylPurple-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "VinylBlue",
+            "ios": "./assets/icons/VinylBlue.png",
+            "android": {
+              "foregroundImage": "./assets/icons/VinylBlue-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "VinylGold",
+            "ios": "./assets/icons/VinylGold.png",
+            "android": {
+              "foregroundImage": "./assets/icons/VinylGold-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "VinylGreen",
+            "ios": "./assets/icons/VinylGreen.png",
+            "android": {
+              "foregroundImage": "./assets/icons/VinylGreen-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "VinylSunset",
+            "ios": "./assets/icons/VinylSunset.png",
+            "android": {
+              "foregroundImage": "./assets/icons/VinylSunset-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "SparkAmber",
+            "ios": "./assets/icons/SparkAmber.png",
+            "android": {
+              "foregroundImage": "./assets/icons/SparkAmber-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "SparkCyanogen",
+            "ios": "./assets/icons/SparkCyanogen.png",
+            "android": {
+              "foregroundImage": "./assets/icons/SparkCyanogen-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "SparkTeal",
+            "ios": "./assets/icons/SparkTeal.png",
+            "android": {
+              "foregroundImage": "./assets/icons/SparkTeal-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "SparkRose",
+            "ios": "./assets/icons/SparkRose.png",
+            "android": {
+              "foregroundImage": "./assets/icons/SparkRose-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "SparkPurple",
+            "ios": "./assets/icons/SparkPurple.png",
+            "android": {
+              "foregroundImage": "./assets/icons/SparkPurple-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "SparkBlue",
+            "ios": "./assets/icons/SparkBlue.png",
+            "android": {
+              "foregroundImage": "./assets/icons/SparkBlue-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "SparkGold",
+            "ios": "./assets/icons/SparkGold.png",
+            "android": {
+              "foregroundImage": "./assets/icons/SparkGold-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "SparkGreen",
+            "ios": "./assets/icons/SparkGreen.png",
+            "android": {
+              "foregroundImage": "./assets/icons/SparkGreen-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "SparkSunset",
+            "ios": "./assets/icons/SparkSunset.png",
+            "android": {
+              "foregroundImage": "./assets/icons/SparkSunset-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "RibbonAmber",
+            "ios": "./assets/icons/RibbonAmber.png",
+            "android": {
+              "foregroundImage": "./assets/icons/RibbonAmber-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "RibbonCyanogen",
+            "ios": "./assets/icons/RibbonCyanogen.png",
+            "android": {
+              "foregroundImage": "./assets/icons/RibbonCyanogen-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "RibbonTeal",
+            "ios": "./assets/icons/RibbonTeal.png",
+            "android": {
+              "foregroundImage": "./assets/icons/RibbonTeal-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "RibbonRose",
+            "ios": "./assets/icons/RibbonRose.png",
+            "android": {
+              "foregroundImage": "./assets/icons/RibbonRose-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "RibbonPurple",
+            "ios": "./assets/icons/RibbonPurple.png",
+            "android": {
+              "foregroundImage": "./assets/icons/RibbonPurple-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "RibbonBlue",
+            "ios": "./assets/icons/RibbonBlue.png",
+            "android": {
+              "foregroundImage": "./assets/icons/RibbonBlue-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "RibbonGold",
+            "ios": "./assets/icons/RibbonGold.png",
+            "android": {
+              "foregroundImage": "./assets/icons/RibbonGold-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "RibbonGreen",
+            "ios": "./assets/icons/RibbonGreen.png",
+            "android": {
+              "foregroundImage": "./assets/icons/RibbonGreen-fg.png",
+              "backgroundColor": "#050507"
+            }
+          },
+          {
+            "name": "RibbonSunset",
+            "ios": "./assets/icons/RibbonSunset.png",
+            "android": {
+              "foregroundImage": "./assets/icons/RibbonSunset-fg.png",
+              "backgroundColor": "#050507"
+            }
           }
         ]
-      ],
-      [
-        "expo-share-intent",
-        {
-          "iosActivationRules": {
-            "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
-            "NSExtensionActivationSupportsWebPageWithMaxCount": 1,
-            "NSExtensionActivationSupportsText": true,
-            "NSExtensionActivationSupportsFileWithMaxCount": 10,
-            "NSExtensionActivationSupportsMovieWithMaxCount": 1
-          },
-          "androidIntentFilters": [
-            "text/*",
-            "application/pdf",
-            "application/epub+zip",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "application/octet-stream",
-            "video/*",
-            "audio/*"
-          ],
-          "androidMultiIntentFilters": [
-            "application/pdf",
-            "application/epub+zip",
-            "application/octet-stream"
-          ]
-        }
       ]
     ],
     "scheme": "bookvoice"
