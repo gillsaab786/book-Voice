@@ -14,7 +14,7 @@ export function segmentsFromPlain(text: string): Segment[] {
  * Group segments into TTS requests of at most `max` characters.
  * Long segments are split at sentence boundaries; order is preserved.
  */
-export function chunkSegments(segs: Segment[], max: number): Segment[][] {
+export function chunkSegments(segs: Segment[], max: number, cast = false): Segment[][] {
   const out: Segment[][] = [];
   let cur: Segment[] = [];
   let len = 0;
@@ -25,6 +25,11 @@ export function chunkSegments(segs: Segment[], max: number): Segment[][] {
   };
   segs.forEach((seg, segIndex) => {
     const pieces = seg.text.length > max ? splitText(seg.text, max) : [seg.text];
+    // full cast: a different character starts a new request once this one is a fair size (one character voice per request)
+    if (cast && seg.speaker === 'DIALOGUE' && seg.who && len > Math.min(700, max * 0.3)) {
+      const curWho = cur.find((c) => c.speaker === 'DIALOGUE' && c.who)?.who;
+      if (curWho && curWho.toLowerCase() !== seg.who.toLowerCase()) flush();
+    }
     for (const text of pieces) {
       if (len + text.length > max) flush();
       cur.push({ ...seg, text, i: seg.i ?? segIndex });
@@ -41,8 +46,8 @@ export function chunkSegments(segs: Segment[], max: number): Segment[][] {
  * The speech requests for a chapter. With `first`, the opening request is kept short so the first
  * audio is ready in seconds (you can start listening while the rest is recorded).
  */
-export function planChunks(segs: Segment[], max: number, first?: number): Segment[][] {
-  if (!first || first >= max) return chunkSegments(segs, max);
+export function planChunks(segs: Segment[], max: number, first?: number, cast = false): Segment[][] {
+  if (!first || first >= max) return chunkSegments(segs, max, cast);
   const all = segs.map((s, i) => ({ ...s, i: s.i ?? i }));
   const head: Segment[] = [];
   let len = 0;
@@ -59,7 +64,7 @@ export function planChunks(segs: Segment[], max: number, first?: number): Segmen
     head.push({ ...rest[0], text: a });
     rest = b.length ? [{ ...rest[0], text: b.join(' ') }, ...rest.slice(1)] : rest.slice(1);
   }
-  return [head, ...chunkSegments(rest, max)];
+  return [head, ...chunkSegments(rest, max, cast)];
 }
 
 /** A short fingerprint of a chunk's text (to check a quick first chunk still matches the script). */

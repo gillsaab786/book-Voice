@@ -5,7 +5,8 @@ import { listenFraction, secondsLeft } from '../lib/bookStats';
 import { formatDuration, formatSpan } from '../lib/bytes';
 import { bookPercent, converter } from '../lib/converter';
 import { ensureCover, redrawCover } from '../lib/covers';
-import { importBook, importShared, importText, importUrl, pickBooks } from '../lib/importer';
+import { importBook, importShared, importText, importUrl, pickBooks, pickMedia } from '../lib/importer';
+import { importVideo, isVideoLink } from '../lib/video';
 import * as Clipboard from 'expo-clipboard';
 import type { ShareIntent } from 'expo-share-intent';
 import { findUrl } from '../lib/web';
@@ -133,6 +134,26 @@ export function LibraryScreen(p: {
       onDone: (u) => void run('Opening the page…', one((s) => importUrl(u, s))),
     });
   };
+  const addVideoLink = async () => {
+    const clip = await Clipboard.getStringAsync().catch(() => '');
+    const u = findUrl(clip);
+    setPrompt({
+      title: 'YouTube → audiobook',
+      message: 'Gemini watches the video, splits it into chapters and writes out everything that’s said as a clean book — then it’s narrated in your chosen voice. Works best with talks, lectures, interviews and podcasts.',
+      initial: u && isVideoLink(u) ? u : '',
+      placeholder: 'https://youtube.com/watch?v=…',
+      ok: 'Make the book',
+      url: true,
+      onDone: (link) => void run('Watching the video…', one((st) => importVideo({ url: link }, st))),
+    });
+  };
+  const addVideoFile = async () => {
+    const [a] = await pickMedia();
+    if (!a) return;
+    void run('Uploading the video…', one((st) => importVideo({ file: { uri: a.uri, name: a.name, mimeType: a.mimeType } }, st)));
+  };
+  const [videoMenu, setVideoMenu] = useState(false);
+
   const addText = async () => {
     const clip = await Clipboard.getStringAsync().catch(() => '');
     setPrompt({
@@ -346,7 +367,18 @@ export function LibraryScreen(p: {
             { label: '📄  Files', hint: 'EPUB · PDF · Word · TXT · HTML · Markdown — several at once', onPress: () => void add() },
             { label: '🔗  Web page link', hint: 'Articles, blog posts, stories — or a link to a book file', onPress: () => void addLink() },
             { label: '✎  Paste text', hint: 'Anything you’ve copied', onPress: () => void addText() },
+            { label: '🎬  Video → audiobook', hint: 'A YouTube link, or a video / audio file — AI writes it out as a book', onPress: () => setVideoMenu(true) },
             { label: '↗  From other apps', hint: 'In Safari, Chrome, Files or Mail tap Share ▸ BookVoice', onPress: () => Alert.alert('Share to BookVoice', 'In any app, tap Share and choose BookVoice (on iPhone, tap “More” the first time to add it). Web pages, selected text and book files all work.') },
+          ]}
+        />
+      ) : null}
+      {videoMenu ? (
+        <Choices
+          title="Video → audiobook"
+          onClose={() => setVideoMenu(false)}
+          options={[
+            { label: '▶  YouTube link', hint: 'Talks, lectures, interviews, podcasts, audiobook uploads', onPress: () => void addVideoLink() },
+            { label: '🎞  Video or audio file', hint: 'From your phone — recordings, lectures, voice memos', onPress: () => void addVideoFile() },
           ]}
         />
       ) : null}

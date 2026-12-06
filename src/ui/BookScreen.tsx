@@ -13,7 +13,7 @@ import { Chapter } from '../lib/types';
 import { useBook, useConverter, usePlayback } from './hooks';
 import { listenFraction } from '../lib/bookStats';
 import { Cover } from './Cover';
-import { BookmarksList, PronounceSheet } from './BookTools';
+import { BookmarksList, CastSheet, PronounceSheet } from './BookTools';
 import { AskSheet, PodcastChoices, RecapSheet } from './Companion';
 import { Bar, Btn, C, Card, Dim, Header, Sheet } from './kit';
 
@@ -24,7 +24,7 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
   const [voice, setVoice] = useState('');
   const [exporting, setExporting] = useState<string | null>(null);
   const [pick, setPick] = useState(false);
-  const [tool, setTool] = useState<null | 'marks' | 'say' | 'ask' | 'recap' | 'podcast'>(null);
+  const [tool, setTool] = useState<null | 'marks' | 'say' | 'ask' | 'recap' | 'podcast' | 'cast'>(null);
   const [status, setStatus] = useState<string | null>(null);
   useEffect(() => void loadSettings().then((s) => setVoice(profileLabel(book?.profile || profileFromSettings(s)))), [book?.profile, pick]);
   if (!book) return <Header title="" onBack={p.onBack} />;
@@ -140,6 +140,7 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
               <Btn small kind="ghost" style={{ flex: 1 }} title={`🔖 Bookmarks${book.bookmarks?.length ? ` · ${book.bookmarks.length}` : ''}`} onPress={() => setTool('marks')} />
               <Btn small kind="ghost" style={{ flex: 1 }} title={`🗣 Pronunciations${book.pronounce?.length ? ` · ${book.pronounce.length}` : ''}`} onPress={() => setTool('say')} />
+              {book.profile?.cast || book.cast?.length ? <Btn small kind="ghost" style={{ flex: 1 }} title="🎭 Cast" onPress={() => setTool('cast')} /> : null}
             </View>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <Dim>Tap any chapter to listen (it’s recorded on the spot) · long-press for options</Dim>
@@ -160,6 +161,7 @@ export function BookScreen(p: { id: string; onBack: () => void; openPlayer: () =
       />
       {pick ? <ConvertSheet bookIds={[book.id]} onClose={() => setPick(false)} /> : null}
       {tool === 'say' ? <PronounceSheet book={book} onClose={() => setTool(null)} /> : null}
+      {tool === 'cast' ? <CastSheet book={book} onClose={() => setTool(null)} /> : null}
       {tool === 'ask' ? <AskSheet book={book} onClose={() => setTool(null)} onListen={p.openPlayer} /> : null}
       {tool === 'recap' ? <RecapSheet book={book} onClose={() => setTool(null)} onContinue={() => void resume()} /> : null}
       {tool === 'podcast' ? (

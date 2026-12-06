@@ -3,7 +3,26 @@ export type BookFormat = 'epub' | 'pdf' | 'txt' | 'docx' | 'html' | 'md';
 export type ChapterStatus = 'pending' | 'scripting' | 'scripted' | 'speaking' | 'done' | 'error';
 
 /** One narrated unit. `speaker` DIALOGUE = words spoken aloud by a character. */
-export type Segment = { speaker: 'NARRATOR' | 'DIALOGUE'; style?: string; text: string; /** paragraph index in the chapter (set when chunking) */ i?: number };
+export type Segment = {
+  speaker: 'NARRATOR' | 'DIALOGUE';
+  style?: string;
+  text: string;
+  /** paragraph index in the chapter (set when chunking) */
+  i?: number;
+  /** full cast: the character saying this line */
+  who?: string;
+};
+
+/** Full cast: a character and the Gemini voice that plays them. */
+export type CastMember = { name: string; gender: 'male' | 'female' | 'other'; age?: string; traits?: string; voice: string };
+
+/** Gemini's standard voices by how they sound (for casting characters). */
+export const VOICE_GENDER: Record<string, 'male' | 'female'> = {
+  Zephyr: 'female', Kore: 'female', Leda: 'female', Aoede: 'female', Callirrhoe: 'female', Autonoe: 'female', Despina: 'female',
+  Erinome: 'female', Laomedeia: 'female', Achernar: 'female', Gacrux: 'female', Pulcherrima: 'female', Vindemiatrix: 'female', Sulafat: 'female',
+  Puck: 'male', Charon: 'male', Fenrir: 'male', Orus: 'male', Enceladus: 'male', Iapetus: 'male', Umbriel: 'male', Algieba: 'male',
+  Algenib: 'male', Rasalgethi: 'male', Alnilam: 'male', Schedar: 'male', Achird: 'male', Zubenelgenubi: 'male', Sadachbia: 'male', Sadaltager: 'male',
+};
 
 export type Chapter = {
   id: string;
@@ -57,6 +76,8 @@ export type Book = {
   lastPlayedAt?: number;
   /** Your bookmarks and notes. */
   bookmarks?: Bookmark[];
+  /** full cast: who plays whom */
+  cast?: CastMember[];
   /** How names and words should be said: applied to the text before it's recorded. */
   pronounce?: Pronunciation[];
 };
@@ -85,6 +106,8 @@ export type VoiceProfile = {
   rate: number; // phone / Azure speaking speed (1 = normal)
   /** Gemini only: which speech model (each has its own daily allowance) */
   ttsModel?: string;
+  /** Gemini only: full cast — each main character gets their own voice */
+  cast?: boolean;
 };
 
 export type Settings = {
@@ -98,6 +121,10 @@ export type Settings = {
   appIcon: string;
   ttsModel: string;
   textModel: string;
+  /** when every key has used the chosen speech model's daily allowance, carry on with the other model */
+  ttsFallback?: boolean;
+  /** a delivery note for every line (emotion and pace change within a passage) */
+  expressive?: boolean;
   voice: VoiceChoice;
   style: string;
   languageCode: string; // '' = auto

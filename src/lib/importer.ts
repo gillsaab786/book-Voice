@@ -9,6 +9,7 @@ import { Book, BookFormat } from './types';
 import { pdfCoverImage } from '../../modules/bookvoice-native/src';
 import { ensureCover } from './covers';
 import { extractArticle, hostOf, titleFromText } from './web';
+import { importVideo, isVideoLink, mediaType } from './video';
 
 const EXT: Record<string, BookFormat> = {
   epub: 'epub', pdf: 'pdf', txt: 'txt', text: 'txt', md: 'md', markdown: 'md', docx: 'docx', html: 'html', htm: 'html', xhtml: 'html',
@@ -18,6 +19,12 @@ export const PICK_TYPES = [
   'application/epub+zip', 'application/pdf', 'text/plain', 'text/markdown', 'text/html',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/octet-stream', '*/*',
 ];
+
+/** Video or audio files to turn into books. */
+export async function pickMedia(): Promise<DocumentPicker.DocumentPickerAsset[]> {
+  const r = await DocumentPicker.getDocumentAsync({ type: ['video/*', 'audio/*'], multiple: false, copyToCacheDirectory: true });
+  return r.canceled ? [] : r.assets;
+}
 
 export async function pickBooks(): Promise<DocumentPicker.DocumentPickerAsset[]> {
   const r = await DocumentPicker.getDocumentAsync({ type: PICK_TYPES, multiple: true, copyToCacheDirectory: true });
@@ -149,6 +156,7 @@ const BROWSER_UA =
 export async function importUrl(url: string, onStatus: (s: string) => void): Promise<Book> {
   url = url.trim();
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  if (isVideoLink(url)) return importVideo({ url }, onStatus); // YouTube: Gemini writes it out as a book
   onStatus(`Opening ${hostOf(url)}…`);
   const direct = FILE_EXT.exec(url)?.[1]?.toLowerCase();
   let res: Response | null = null;
@@ -203,13 +211,14 @@ export async function importShared(
       const ext = f.mimeType ? MIME_EXT[f.mimeType.toLowerCase()] : undefined;
       if (!/\.[a-z0-9]{2,8}$/i.test(name) && ext) name = `${name}.${ext}`;
       onStatus(`Adding ${name}…`);
-      await attempt(name, () => importBook({ uri: f.path, name }, onStatus));
+      if (mediaType(name, f.mimeType)) await attempt(name, () => importVideo({ file: { uri: f.path, name, mimeType: f.mimeType } }, onStatus));
+      else await attempt(name, () => importBook({ uri: f.path, name }, onStatus));
     }
   } else {
     const text = (share.text || '').trim();
     const url = share.webUrl || undefined;
-    // a long passage of selected text beats the page link that comes with it
-    if (text.length > 400 || (!url && text)) {
+    // a long passage of selected text beats the page link that comes with it (not for videos)
+    if ((text.length > 400 && !(url && isVideoLink(url))) || (!url && text)) {
       onStatus('Adding the text…');
       await attempt('Text', () => importText(url ? text.replace(url, '').trim() : text, { title: share.meta?.title || undefined, sourceUrl: url }));
     } else if (url) {

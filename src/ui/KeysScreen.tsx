@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { addKey, AiKey, keyStatus, loadKeys, loadUsage, onAiChange, providerById, removeKey, setKeyDisabled } from '../lib/ai';
 import { nextPacificMidnight, timeLabel } from '../lib/errors';
 import { getKey, loadSettings, saveSettings, setKey } from '../lib/storage';
@@ -77,14 +77,32 @@ export function KeysScreen({ onBack }: { onBack: () => void }) {
           <Meter title="Speech" line={`${gem('gemini-tts')} requests today · resets ${timeLabel(nextPacificMidnight())}`} used={Math.min(1, gem('gemini-tts') / 100)} />
           <Meter title="Text" line={`${gem('gemini-text')} requests today`} used={Math.min(1, gem('gemini-text') / 500)} />
           <Dim style={{ marginTop: 8 }}>
-            Google counts free use per project, not per key, so extra Gemini keys from the same account don’t add speed. Use one Gemini key here.
+            Faster books: add Gemini keys from other Google Cloud projects or accounts below — each brings its own free daily allowance, and the app records several pieces at once across them. (Keys in the same project share one allowance.)
           </Dim>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12 }}>
+            <Text style={{ color: C.text, flex: 1, fontSize: 15 }}>When today’s allowance runs out, carry on with the other speech model (same voice)</Text>
+            <Switch
+              value={s?.ttsFallback !== false}
+              onValueChange={(v) => {
+                if (!s) return;
+                const n = { ...s, ttsFallback: v };
+                setS(n);
+                void saveSettings(n);
+              }}
+              trackColor={{ true: C.accent }}
+            />
+          </View>
+          {keys.some((k) => k.provider === 'google') ? (
+            <Dim style={{ marginTop: 8, color: C.green }}>
+              {keys.filter((k) => k.provider === 'google' && !k.disabled).length + 1} Gemini keys working together
+            </Dim>
+          ) : null}
         </Card>
 
         <H>More AI keys (text work, in parallel)</H>
         <Card>
           <Dim style={{ marginBottom: 10 }}>
-            Paste a key from any service — Groq, NVIDIA, Mistral, OpenRouter, SambaNova, GitHub Models, Cerebras, Hugging Face, DeepSeek… The app works out which one it is and the best model. Every key adapts chapters at the same time, so the reading step goes many times faster. A Mistral key also reads scanned PDFs (OCR).
+            Paste a key from any service — extra Gemini keys (AIza…), Groq, NVIDIA, Mistral, OpenRouter, SambaNova, GitHub Models, Cerebras, Hugging Face, DeepSeek… The app works out which one it is and the best model. Every key adapts chapters at the same time, so the reading step goes many times faster. A Mistral key also reads scanned PDFs (OCR).
           </Dim>
           <Field value={newKey} onChangeText={setNewKey} placeholder="Paste a key" autoCapitalize="none" autoCorrect={false} secureTextEntry />
           <Btn title="Add key" busy={busy} onPress={add} />

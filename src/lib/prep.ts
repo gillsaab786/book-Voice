@@ -25,12 +25,23 @@ function keptEnough(input: string, segs: Segment[], mode: 'faithful' | 'storytel
 
 function clean(segs: any[] | undefined): Segment[] {
   return (segs || [])
-    .map((s) => ({ speaker: s?.speaker === 'DIALOGUE' ? 'DIALOGUE' : 'NARRATOR', style: String(s?.style || '').trim() || undefined, text: String(s?.text || '').trim() } as Segment))
+    .map((s) => ({
+      speaker: s?.speaker === 'DIALOGUE' ? 'DIALOGUE' : 'NARRATOR', style: String(s?.style || '').trim() || undefined, text: String(s?.text || '').trim(),
+      ...(s?.speaker === 'DIALOGUE' && String(s?.who || '').trim() ? { who: String(s.who).trim() } : {}),
+    } as Segment))
     .filter((s) => s.text);
 }
 
-async function adaptPiece(piece: string, mode: 'faithful' | 'storyteller', textModel: string, signal?: AbortSignal): Promise<Segment[]> {
-  const system = (mode === 'storyteller' ? STORYTELLER_SYSTEM : NARRATION_SYSTEM) + JSON_RULES;
+/** Full cast: tells the script writer who the characters are, so each spoken line names its speaker. */
+export function castRules(names: string[]): string {
+  return `
+
+Full cast: every DIALOGUE segment must also have "who" = the character saying it. Use exactly one of these names when it's them: ${names.join(', ')}. Use another short name for anyone else ("Guard", "Old woman"). Work out who is speaking from the "he said / she asked" lines and the conversation. NARRATOR segments have no "who".
+Example: {"speaker":"DIALOGUE","who":"${names[0] || 'Anna'}","style":"tense whisper","text":"..."}`;
+}
+
+async function adaptPiece(piece: string, mode: 'faithful' | 'storyteller', textModel: string, signal?: AbortSignal, extra = ''): Promise<Segment[]> {
+  const system = (mode === 'storyteller' ? STORYTELLER_SYSTEM : NARRATION_SYSTEM) + extra + JSON_RULES;
   const tried = new Set<string>();
   for (let attempt = 0; attempt < 3; attempt++) {
     const r = await poolChat(system, 'Convert this book text into the narration script:\n\n' + piece, { signal, exclude: tried, maxTokens: 12000 });
@@ -44,7 +55,7 @@ async function adaptPiece(piece: string, mode: 'faithful' | 'storyteller', textM
   const gKey = await getKey('gemini');
   if (gKey) {
     try {
-      const segs = await scriptFromText(gKey, textModel, piece, signal, mode);
+      const segs = await scriptFromText(gKey, textModel, piece, signal, mode, extra);
       if (segs.length && keptEnough(piece, segs, mode)) return segs;
     } catch (e: any) {
       if (e?.message === 'cancelled') throw e;
@@ -60,7 +71,9 @@ export async function adaptChapter(
   title: string, text: string, mode: 'faithful' | 'storyteller', textModel: string,
   onPiece: (done: number, total: number) => void, signal?: AbortSignal,
   /** someone is waiting to listen: a small first piece is adapted first and handed over straight away */
-  onFirst?: (segs: Segment[]) => void
+  onFirst?: (segs: Segment[]) => void,
+  /** extra instructions (full cast) */
+  extra = ''
 ): Promise<Segment[]> {
   const pool = await poolSize();
   const size = pool > 0 ? 6000 : 18000; // small pieces spread well across free keys
@@ -73,7 +86,7 @@ export async function adaptChapter(
   let done = 0;
   const results = await Promise.all(
     pieces.map(async (p, k) => {
-      const segs = await adaptPiece(p, mode, textModel, signal);
+      const segs = await adaptPiece(p, mode, textModel, signal, extra);
       if (k === 0 && onFirst) {
         try {
           onFirst(segs);

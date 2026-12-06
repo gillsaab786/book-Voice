@@ -29,6 +29,7 @@ export const PROVIDERS: Provider[] = [
   { id: 'anthropic', name: 'Anthropic', base: 'https://api.anthropic.com/v1', prefixes: ['sk-ant-'], prefer: [], good: ['haiku', 'sonnet'], gapMs: 1500, daily: 1000, format: 'anthropic' },
   { id: 'fireworks', name: 'Fireworks', base: 'https://api.fireworks.ai/inference/v1', prefixes: ['fw_'], prefer: ['accounts/fireworks/models/gpt-oss-120b'], good: GOOD, gapMs: 1500, daily: 1000 },
   { id: 'together', name: 'Together', base: 'https://api.together.xyz/v1', prefixes: ['tgp_'], prefer: ['openai/gpt-oss-120b'], good: GOOD, gapMs: 1500, daily: 1000 },
+  { id: 'google', name: 'Gemini (extra)', base: 'https://generativelanguage.googleapis.com/v1beta/openai', prefixes: ['AIza'], prefer: [], good: ['flash'], gapMs: 4000, daily: 1000 },
   { id: 'openai', name: 'OpenAI', base: 'https://api.openai.com/v1', prefixes: ['sk-proj-', 'sk-svcacct-'], prefer: ['gpt-4.1-mini', 'gpt-4o-mini'], good: GOOD, gapMs: 1000, daily: 1000 },
   // no telling prefix: tried in turn
   { id: 'mistral', name: 'Mistral', base: 'https://api.mistral.ai/v1', prefixes: [], prefer: ['mistral-small-latest', 'mistral-medium-latest'], good: GOOD, gapMs: 1500, daily: 1000 },
@@ -64,6 +65,12 @@ export const onAiChange = (fn: () => void) => {
 const changed = () => listeners.forEach((l) => l());
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+/** The keys you've added for one service (not switched off), e.g. extra Gemini keys. */
+export async function providerKeys(provider: string): Promise<{ id: string; key: string }[]> {
+  await loadKeys();
+  return keys!.filter((k) => k.provider === provider && !k.disabled && secrets.has(k.id)).map((k) => ({ id: k.id, key: secrets.get(k.id)! }));
+}
 
 export async function loadKeys(): Promise<AiKey[]> {
   if (keys) return keys;
@@ -177,8 +184,10 @@ async function probe(p: Provider, key: string): Promise<string[] | null> {
 export async function addKey(raw: string): Promise<AiKey> {
   const key = raw.trim();
   if (!key) throw new KeyError('Paste a key first');
-  if (key.startsWith('AIza')) throw new KeyError('That\'s a Google (Gemini) key — it goes in the Gemini field above.');
   await loadKeys();
+  // an extra Gemini key (another Google project/account): adds its own free allowance for voices and text
+  if (key.startsWith('AIza') && (await SecureStore.getItemAsync('key_gemini').catch(() => null))?.trim() === key)
+    throw new KeyError('That Gemini key is already in the Gemini field above.');
   for (const k of keys!) if (secrets.get(k.id) === key) throw new KeyError('That key is already added');
   const known = PROVIDERS.filter((p) => p.prefixes.some((x) => key.startsWith(x)));
   const tryList = known.length ? known : [...PROVIDERS.filter((p) => !p.prefixes.length), ...(key.startsWith('sk-') ? [providerById('openai')!] : [])];

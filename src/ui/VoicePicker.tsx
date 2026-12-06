@@ -118,7 +118,7 @@ export function VoicePicker(p: { value: VoiceProfile; onChange: (v: VoiceProfile
             ))}
           </View>
           <Dim style={{ marginBottom: 10 }}>
-            {(GEMINI_TTS_MODELS.find((m) => m[0] === (v.ttsModel || s.ttsModel)) || GEMINI_TTS_MODELS[0])[2]}. Books on different models convert at the same time. Voices marked ♪ have a saved sample: tap to hear it free.
+            {(GEMINI_TTS_MODELS.find((m) => m[0] === (v.ttsModel || s.ttsModel)) || GEMINI_TTS_MODELS[0])[2]}. If its free daily allowance runs out, the other model carries on with the same voice. Voices marked ♪ have a saved sample: tap to hear it free.
           </Dim>
           {v.dialogueMode ? (
             <View style={{ flexDirection: 'row', marginBottom: 6 }}>
@@ -148,7 +148,10 @@ export function VoicePicker(p: { value: VoiceProfile; onChange: (v: VoiceProfile
             {LANGUAGES.map(([c, n]) => <Chip key={c || 'auto'} label={n} on={v.languageCode === c} onPress={() => set({ languageCode: c })} />)}
           </View>
           <Row label="Separate voice for dialogue" hint="Characters' lines use a second standard voice.">
-            <Switch value={v.dialogueMode} onValueChange={(d) => { set({ dialogueMode: d }); if (!d) setTarget('voice'); }} trackColor={{ true: C.accent }} />
+            <Switch value={v.dialogueMode} onValueChange={(d) => { set({ dialogueMode: d, ...(d ? {} : { cast: false }) }); if (!d) setTarget('voice'); }} trackColor={{ true: C.accent }} />
+          </Row>
+          <Row label="🎭 Full cast" hint="AI finds the main characters and gives each their own voice (matched to age and personality), like a radio play. Needs Storyteller or Faithful text.">
+            <Switch value={!!v.cast} onValueChange={(c) => set({ cast: c, ...(c ? { dialogueMode: true, adaptText: true } : {}) })} trackColor={{ true: C.accent }} />
           </Row>
         </>
       ) : null}

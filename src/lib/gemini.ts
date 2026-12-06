@@ -66,7 +66,9 @@ async function post(path: string, key: string, body: unknown, signal?: AbortSign
 
 // ---------------------------------------------------------------- text models
 
-type Part = { text: string } | { fileData: { mimeType: string; fileUri: string } };
+type Part =
+  | { text: string }
+  | { fileData: { mimeType?: string; fileUri: string }; videoMetadata?: { startOffset?: string; endOffset?: string; fps?: number } };
 
 export async function generateJson<T>(opts: {
   key: string;
@@ -75,12 +77,14 @@ export async function generateJson<T>(opts: {
   parts: Part[];
   schema: object;
   signal?: AbortSignal;
+  /** extra generation settings (e.g. low media resolution for long videos) */
+  config?: object;
 }): Promise<T> {
   void countUse('gemini-text');
   const json = await post(`/v1beta/models/${opts.model}:generateContent`, opts.key, {
     systemInstruction: { parts: [{ text: opts.system }] },
     contents: [{ role: 'user', parts: opts.parts }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: opts.schema, maxOutputTokens: 65536 },
+    generationConfig: { responseMimeType: 'application/json', responseSchema: opts.schema, maxOutputTokens: 65536, ...opts.config },
   }, opts.signal);
   const cand = json.candidates?.[0];
   const text = (cand?.content?.parts || []).filter((p: any) => p.text && !p.thought).map((p: any) => p.text).join('');
@@ -95,7 +99,7 @@ export async function generateJson<T>(opts: {
 
 // ---------------------------------------------------------------- files API (PDFs)
 
-export async function uploadFile(key: string, file: File, mimeType: string, displayName: string) {
+export async function uploadFile(key: string, file: File, mimeType: string, displayName: string, maxWaitSec = 120) {
   const size = file.size || 0;
   const start = await fetch(`${BASE}/upload/v1beta/files`, {
     method: 'POST',
@@ -120,7 +124,7 @@ export async function uploadFile(key: string, file: File, mimeType: string, disp
   if (res.status < 200 || res.status >= 300) throw new ApiError(res.status, 'Upload failed: ' + res.body.slice(0, 200));
   const info = JSON.parse(res.body).file;
   // wait until processed
-  for (let i = 0; i < 60 && info.state === 'PROCESSING'; i++) {
+  for (let i = 0; i < maxWaitSec / 2 && info.state === 'PROCESSING'; i++) {
     await sleep(2000);
     const r = await fetch(`${BASE}/v1beta/${info.name}`, { headers: { 'x-goog-api-key': key } });
     Object.assign(info, await r.json());
@@ -142,6 +146,7 @@ const SEGMENT_SCHEMA = {
           speaker: { type: 'STRING', enum: ['NARRATOR', 'DIALOGUE'] },
           style: { type: 'STRING' },
           text: { type: 'STRING' },
+          who: { type: 'STRING' },
         },
         required: ['speaker', 'text'],
       },
@@ -189,9 +194,9 @@ function systemFor(mode: Narration) {
   return mode === 'storyteller' ? STORYTELLER_SYSTEM : NARRATION_SYSTEM;
 }
 
-export async function scriptFromText(key: string, model: string, text: string, signal?: AbortSignal, mode: Narration = 'faithful'): Promise<Segment[]> {
+export async function scriptFromText(key: string, model: string, text: string, signal?: AbortSignal, mode: Narration = 'faithful', extra = ''): Promise<Segment[]> {
   const r = await generateJson<{ segments: Segment[] }>({
-    key, model, system: systemFor(mode), schema: SEGMENT_SCHEMA, signal,
+    key, model, system: systemFor(mode) + extra, schema: SEGMENT_SCHEMA, signal,
     parts: [{ text: 'Convert this book text into the narration script:\n\n' + text }],
   });
   return clean(r.segments);
@@ -247,7 +252,10 @@ export async function pdfOutline(key: string, model: string, file: { uri: string
 
 function clean(segs: Segment[] | undefined): Segment[] {
   return (segs || [])
-    .map((s) => ({ speaker: s.speaker === 'DIALOGUE' ? 'DIALOGUE' : 'NARRATOR', style: s.style?.trim() || undefined, text: (s.text || '').trim() } as Segment))
+    .map((s) => ({
+      speaker: s.speaker === 'DIALOGUE' ? 'DIALOGUE' : 'NARRATOR', style: s.style?.trim() || undefined, text: (s.text || '').trim(),
+      ...(s.speaker === 'DIALOGUE' && s.who?.trim() ? { who: s.who.trim() } : {}),
+    } as Segment))
     .filter((s) => s.text);
 }
 
@@ -264,6 +272,8 @@ function voiceConfig(v: VoiceChoice) {
   return v.prebuilt ? { prebuiltVoiceConfig: { voiceName: v.id } } : { voice: v.id };
 }
 
+let expressiveOk = true;
+
 /** One TTS request. `parts` are spoken in order; with dialogue voices each part carries its speaker. */
 export async function speak(opts: {
   key: string;
@@ -274,10 +284,22 @@ export async function speak(opts: {
   const { settings: s } = opts;
   const speakers = new Set(opts.parts.map((p) => p.speaker));
   const dual = s.dialogueMode && s.voice.prebuilt && s.dialogueVoice.prebuilt && speakers.size > 1;
+  // One voice, but the mood changes within this passage: give every segment its own delivery note
+  // (two "speakers" with the same voice), so emotion and pace follow the story line by line.
+  const moodsHere = new Set(opts.parts.map((p) => p.style).filter(Boolean));
+  const expressive = !(opts as any).expressiveSame && !dual && s.expressive !== false && expressiveOk && s.voice.prebuilt && opts.parts.length > 1 && moodsHere.size > 1;
+  if (expressive) {
+    try {
+      return await speak({ ...opts, settings: { ...s, dialogueMode: true, dialogueVoice: s.voice }, expressiveSame: true } as any);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 400) expressiveOk = false; // not accepted: one note per passage instead
+      else throw e;
+    }
+  }
 
   let parts: any[];
   let speechConfig: any;
-  if (dual) {
+  if (dual || (opts as any).expressiveSame) {
     parts = opts.parts.map((p) => ({
       text: p.text,
       speech_metadata: { speaker: p.speaker === 'DIALOGUE' ? 'Character' : 'Narrator', style: `${p.style || s.style}; ${HUMAN_TOUCH}` },

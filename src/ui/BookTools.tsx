@@ -3,8 +3,11 @@ import { ActivityIndicator, Alert, FlatList, Pressable, Share, StyleSheet, Text,
 import { formatDuration } from '../lib/bytes';
 import { playback } from '../lib/playback';
 import { suggestPronunciations } from '../lib/pronounce';
+import { castBook } from '../lib/cast';
+import { profileFromSettings } from '../lib/speech';
+import { loadSettings } from '../lib/storage';
 import { updateBook } from '../lib/storage';
-import { Book, Bookmark, Pronunciation } from '../lib/types';
+import { Book, Bookmark, CastMember, PREBUILT_VOICES, Pronunciation, VOICE_GENDER } from '../lib/types';
 import { Btn, C, Choices, Dim, Prompt, Sheet } from './kit';
 
 type Colors = { text: string; dim: number; line: string; accent: string };
@@ -137,6 +140,69 @@ export function PronounceSheet(p: { book: Book; onClose: () => void }) {
           </View>
         )}
       />
+    </Sheet>
+  );
+}
+
+/** Full cast: who plays whom. Tap a character to give them another voice. */
+export function CastSheet(p: { book: Book; onClose: () => void }) {
+  const [cast, setCast] = useState<CastMember[]>(p.book.cast || []);
+  const [pick, setPick] = useState<CastMember | null>(null);
+  const [busy, setBusy] = useState(false);
+  const desc = Object.fromEntries(PREBUILT_VOICES);
+  const save = (c: CastMember[]) => {
+    setCast(c);
+    void updateBook(p.book.id, { cast: c });
+  };
+  const recast = async () => {
+    setBusy(true);
+    try {
+      const s = await loadSettings();
+      const c = await castBook({ ...p.book, cast: undefined }, p.book.profile || profileFromSettings(s));
+      if (!c.length) Alert.alert('No characters found', 'The book’s text isn’t on the phone yet, or nobody speaks in the first chapters.');
+      setCast(c);
+    } catch (e: any) {
+      Alert.alert('Couldn’t cast the book', e?.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title="🎭 Cast" onClose={p.onClose} maxHeight="85%">
+      <Dim style={{ marginBottom: 10 }}>
+        {p.book.profile?.cast
+          ? 'Each character speaks in their own voice. Changes apply to chapters recorded from now on.'
+          : 'Turn on Full cast in this book’s voice settings (Change voice) to use these voices.'}
+      </Dim>
+      <FlatList
+        data={cast}
+        keyExtractor={(m) => m.name}
+        style={{ flexShrink: 1 }}
+        ListEmptyComponent={<Dim style={{ textAlign: 'center', paddingVertical: 14 }}>No cast yet — AI casts the book when it starts converting with Full cast on.</Dim>}
+        renderItem={({ item: m }) => (
+          <Pressable onPress={() => setPick(m)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: C.line, opacity: pressed ? 0.5 : 1 })}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: C.text, fontWeight: '800', fontSize: 15 }}>{m.name}</Text>
+              <Dim numberOfLines={1}>{[m.gender !== 'other' ? m.gender : '', m.age, m.traits].filter(Boolean).join(' · ')}</Dim>
+            </View>
+            <Text style={{ color: C.accent, fontWeight: '700' }}>{m.voice} ›</Text>
+          </Pressable>
+        )}
+      />
+      <Btn small kind="ghost" title={busy ? 'Reading the book…' : '✨ Cast again with AI'} disabled={busy} style={{ marginTop: 10 }} onPress={() => void recast()} />
+      {pick ? (
+        <Choices
+          title={`Voice for ${pick.name}`}
+          onClose={() => setPick(null)}
+          options={Object.keys(VOICE_GENDER)
+            .sort((a, b) => Number(VOICE_GENDER[b] === pick.gender) - Number(VOICE_GENDER[a] === pick.gender))
+            .map((v) => ({
+              label: `${v === pick.voice ? '✓ ' : ''}${v}`,
+              hint: `${VOICE_GENDER[v]} · ${desc[v] || ''}${cast.some((c) => c.voice === v && c.name !== pick.name) ? ' · also plays ' + cast.find((c) => c.voice === v)!.name : ''}`,
+              onPress: () => save(cast.map((c) => (c.name === pick.name ? { ...c, voice: v } : c))),
+            }))}
+        />
+      ) : null}
     </Sheet>
   );
 }

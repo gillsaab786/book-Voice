@@ -1,13 +1,13 @@
 // All the services that can speak a book, behind one interface.
 import { File, Paths } from 'expo-file-system';
 import { synthesizeToFile } from '../../modules/bookvoice-native/src';
-import { countUse } from './ai';
+import { countUse, providerKeys } from './ai';
 import { sleep } from './bytes';
 import { elevenSpeak } from './elevenlabs';
-import { DailyLimitError } from './errors';
+import { DailyLimitError, nextPacificMidnight } from './errors';
 import { Audio, speak } from './gemini';
 import { getKey } from './storage';
-import { Engine, Segment, Settings, VoiceProfile } from './types';
+import { Engine, GEMINI_TTS_MODELS, Segment, Settings, VoiceProfile } from './types';
 
 export const ENGINE_NAMES: Record<Engine, string> = {
   gemini: 'Gemini voices',
@@ -52,7 +52,7 @@ export function effective(s: Settings, p: VoiceProfile): Settings {
 
 export function profileLabel(p: VoiceProfile): string {
   const v = p.voice.label || p.voice.id || 'default voice';
-  if (p.engine === 'gemini') return v + (p.dialogueMode ? ` + ${p.dialogueVoice.label}` : '') + (/lite/.test(p.ttsModel || '') ? ' · Lite' : '') + ` · ${p.style.slice(0, 32)}`;
+  if (p.engine === 'gemini') return v + (p.cast ? ' + full cast' : p.dialogueMode ? ` + ${p.dialogueVoice.label}` : '') + (/lite/.test(p.ttsModel || '') ? ' · Lite' : '') + ` · ${p.style.slice(0, 32)}`;
   return `${v} · ${ENGINE_NAMES[p.engine]}`;
 }
 
@@ -89,7 +89,7 @@ const plainText = (parts: Segment[]) => parts.map((p) => (p.speaker === 'DIALOGU
 export async function synth(s: Settings, p: VoiceProfile, parts: Segment[], signal?: AbortSignal): Promise<Audio> {
   switch (p.engine) {
     case 'gemini':
-      return speak({ key: (await getKey('gemini'))!, settings: effective(s, p), parts, signal });
+      return speakGemini(effective(s, p), parts, signal);
     case 'elevenlabs':
       return elevenSpeak((await getKey('eleven'))!, effective(s, p), parts, signal);
     case 'azure':
@@ -176,4 +176,54 @@ export async function listAzureVoices(key: string, region: string): Promise<Azur
   return list
     .filter((v) => /Neural/.test(v.VoiceType || v.ShortName))
     .map((v) => ({ id: v.ShortName, label: `${v.DisplayName || v.LocalName} (${v.LocaleName || v.Locale})`, locale: v.Locale, gender: v.Gender, styles: v.StyleList || [] }));
+}
+
+// ---------------------------------------------------------------- Gemini: every key, both models
+
+/** All your Gemini keys: the main one first, then extras from other Google projects/accounts. */
+export async function geminiKeys(): Promise<{ id: string; key: string }[]> {
+  const main = await getKey('gemini');
+  const extra = await providerKeys('google');
+  const out = main ? [{ id: 'main', key: main }] : [];
+  for (const k of extra) if (k.key !== main) out.push(k);
+  return out;
+}
+
+/** key id + model → when its daily allowance comes back */
+const ttsOut = new Map<string, number>();
+let turn = 0;
+
+/**
+ * Gemini speech spread over all your Gemini keys (each has its own free daily allowance). When every key
+ * has used up the chosen model's allowance, it carries on with the other speech model (same voice) unless
+ * that's switched off; only when everything is used up does the book wait for tomorrow.
+ */
+async function speakGemini(es: Settings, parts: Segment[], signal?: AbortSignal): Promise<Audio> {
+  const keys = await geminiKeys();
+  if (!keys.length) throw new Error('Add your Gemini key in Settings');
+  const models = [es.ttsModel, ...(es.ttsFallback === false ? [] : GEMINI_TTS_MODELS.map((m) => m[0]).filter((m) => m !== es.ttsModel))];
+  let limit: DailyLimitError | null = null;
+  for (const model of models) {
+    const now = Date.now();
+    const ready = keys.filter((k) => (ttsOut.get(`${k.id}|${model}`) || 0) <= now);
+    const start = turn++;
+    for (let n = 0; n < ready.length; n++) {
+      const k = ready[(start + n) % ready.length];
+      try {
+        return await speak({ key: k.key, settings: { ...es, ttsModel: model }, parts, signal });
+      } catch (e) {
+        if (!(e instanceof DailyLimitError)) throw e;
+        ttsOut.set(`${k.id}|${model}`, e.resumeAt);
+        if (!limit || e.resumeAt < limit.resumeAt) limit = e;
+      }
+    }
+  }
+  const soonest = Math.min(...[...ttsOut.values()].filter((t) => t > Date.now()), nextPacificMidnight());
+  throw limit || new DailyLimitError('Gemini', soonest, 'Every Gemini key has used today’s free speech allowance');
+}
+
+/** How many Gemini keys can take speech requests right now (for running several at once). */
+export async function geminiKeysReady(model: string): Promise<number> {
+  const now = Date.now();
+  return Math.max(1, (await geminiKeys()).filter((k) => (ttsOut.get(`${k.id}|${model}`) || 0) <= now).length);
 }

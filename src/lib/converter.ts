@@ -6,7 +6,9 @@ import { Audio, scriptFromPdf } from './gemini';
 import { ensurePdfOnGemini } from './importer';
 import { adaptChapter } from './prep';
 import { applyPronunciations } from './pronounce';
-import { chunkCharsFor, engineConcurrency, engineProblem, ENGINE_NAMES, laneOf, profileFromSettings, profileLabel, synth } from './speech';
+import { castBook, castChunk } from './cast';
+import { castRules } from './prep';
+import { chunkCharsFor, engineConcurrency, engineProblem, ENGINE_NAMES, geminiKeysReady, laneOf, profileFromSettings, profileLabel, synth } from './speech';
 import {
   chapterAudioFile, chapterPartialFile, chapterScriptFile, chapterTextFile, chapterTimingFile, getKey, loadBook, loadSettings, saveBook, writeText,
 } from './storage';
@@ -422,9 +424,10 @@ class Converter {
     const ch = book.chapters[i];
     if (ch.chunksDone) return;
     const size = chunkCharsFor(p.engine, s);
-    const head = planChunks(first, size, QUICK_CHARS)[0];
+    const head = planChunks(first, size, QUICK_CHARS, !!p.cast)[0];
     if (!head?.length) return;
-    const spoken = await synthSafe(s, p, applyPronunciations(head, book.pronounce), signal);
+    const c0 = castChunk(book, p, head);
+    const spoken = await synthSafe(s, c0.profile, applyPronunciations(c0.parts, book.pronounce), signal);
     const body = trimSilence(spoken.pcm, RATE);
     if (ch.chunksDone || signal.aborted) return;
     const partial = chapterPartialFile(book.id, i);
@@ -476,7 +479,18 @@ class Converter {
     } else {
       const text = await chapterTextFile(book.id, i).text();
       if (!p.adaptText) segs = segmentsFromPlain(`${ch.title}\n\n${text}`);
-      else segs = await adaptChapter(ch.title, text, p.narration, s.textModel, (d, t) => say(`Adapting “${ch.title}” ${d}/${t}`), signal, onFirst);
+      else {
+        // full cast: find the characters once, then each line is tagged with who says it
+        let extra = '';
+        if (p.cast && p.engine === 'gemini') {
+          if (!book.cast?.length) {
+            say('Casting the characters…');
+            await castBook(book, p, signal).catch(() => []);
+          }
+          if (book.cast?.length) extra = castRules(book.cast.map((m) => m.name));
+        }
+        segs = await adaptChapter(ch.title, text, p.narration, s.textModel, (d, t) => say(`Adapting “${ch.title}” ${d}/${t}`), signal, onFirst, extra);
+      }
       if (!p.adaptText && onFirst) onFirst(segs);
     }
     if (!segs.length) throw new Error('No narratable text in this section');
@@ -493,7 +507,7 @@ class Converter {
     // someone waiting to listen: a short first request; a chapter started that way keeps the same plan
     const quickNow = !ch.chunksDone && isLive(book.id, i);
     const first = ch.chunksDone ? ch.quick?.chars : quickNow ? QUICK_CHARS : undefined;
-    const chunks = planChunks(segs, size, first);
+    const chunks = planChunks(segs, size, first, !!p.cast);
     const partial = chapterPartialFile(book.id, i);
     const label = profileLabel(p);
     const planChanged = !!ch.chunksDone && !!ch.quick && ch.quick.key !== chunkKey(chunks[0] || []);
@@ -534,7 +548,8 @@ class Converter {
         handle.writeBytesSync(lead);
         ch.pcmBytes = lead.length;
       }
-      const conc = engineConcurrency(p.engine, s);
+      // several Gemini keys: more requests at once (each key has its own allowance)
+      const conc = p.engine === 'gemini' ? Math.min(8, engineConcurrency(p.engine, s) * Math.min(3, await geminiKeysReady(p.ttsModel || s.ttsModel))) : engineConcurrency(p.engine, s);
       let next = ch.chunksDone || 0;
       while (next < chunks.length) {
         if (signal.aborted) throw new Error('cancelled');
@@ -543,7 +558,12 @@ class Converter {
         say(`Recording “${ch.title}” ${Math.round((next / chunks.length) * 100)}%`);
         // the quick first request goes alone, so it's ready as soon as possible
         const batch = chunks.slice(next, next + (next === 0 && ch.quick ? 1 : conc));
-        const audios = await Promise.all(batch.map((parts) => synthSafe(s, p, applyPronunciations(parts, book.pronounce), signal)));
+        const audios = await Promise.all(
+          batch.map((parts) => {
+            const c = castChunk(book, p, parts); // full cast: this request's character voice
+            return synthSafe(s, c.profile, applyPronunciations(c.parts, book.pronounce), signal);
+          })
+        );
         for (let b = 0; b < audios.length; b++) {
           const body = trimSilence(audios[b].pcm, RATE);
           const startSec = ch.pcmBytes! / (RATE * 2);
