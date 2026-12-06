@@ -79,20 +79,17 @@ function liveActivity(s: { title: string; subtitle: string; progress: number } |
   if (!opts.liveActivity && !force && s) return;
   try {
     if (!s) {
-      if (activityId) LiveActivity.stopActivity(activityId, { title: 'Books converted', subtitle: 'Ready to listen', progressBar: { progress: 1 } });
+      if (activityId) LiveActivity.stopActivity(activityId, { title: 'Books converted', subtitle: 'Ready to listen', progressBar: { progress: 1 }, imageName: 'bv_logo', dynamicIslandImageName: 'bv_logo' });
       activityId = undefined;
       return;
     }
-    const state = { title: s.title, subtitle: s.subtitle, progressBar: { progress: s.progress } };
+    // Glass look: no background colour (iOS draws Liquid Glass behind it), the app logo, and your accent colour.
+    const state = { title: s.title, subtitle: s.subtitle, progressBar: { progress: s.progress }, imageName: 'bv_logo', dynamicIslandImageName: 'bv_logo' };
     if (!activityId) {
       if (AppState.currentState !== 'active') return; // iOS only allows starting one from the foreground
       activityId =
         LiveActivity.startActivity(state, {
-          backgroundColor: '#000000',
-          titleColor: '#FFFFFF',
-          subtitleColor: '#B0B0B5',
           progressViewTint: accentHex(),
-          progressViewLabelColor: '#FFFFFF',
           deepLinkUrl: 'bookvoice://queue',
         }) || undefined;
     } else {

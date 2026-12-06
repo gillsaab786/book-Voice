@@ -53,6 +53,7 @@
         }
       ],
       "expo-live-activity",
+      "./plugins/withGlassLiveActivity",
       [
         "expo-alternate-app-icons",
         [
