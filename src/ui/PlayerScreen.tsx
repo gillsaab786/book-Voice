@@ -12,7 +12,7 @@ import { formatDuration, formatSpan } from '../lib/bytes';
 import { playback, SKIP_SEC } from '../lib/playback';
 import { Cover } from './Cover';
 import { fontFamily, LINE_HEIGHTS, MARGINS, READ_FONTS } from './fonts';
-import { usePlayback } from './hooks';
+import { useConverter, usePlayback } from './hooks';
 import { BookmarksList } from './BookTools';
 import { AskSheet, PodcastChoices, RecapSheet } from './Companion';
 import { needsRecap } from '../lib/companion';
@@ -36,6 +36,7 @@ const COVER_THEME: ReadTheme = {
 
 export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string, i: number) => void }) {
   const st = usePlayback();
+  const conv = useConverter();
   const insets = useSafeAreaInsets();
   const [cfg, setCfg] = useState<Settings | null>(null);
   const [showLook, setShowLook] = useState(false);
@@ -161,7 +162,13 @@ export function PlayerScreen(p: { onBack: () => void; openText: (bookId: string,
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 18, gap: 8 }}>
           {st.waiting ? <ActivityIndicator color={theme.heading} size="small" /> : <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#FF453A' }} />}
           <Text style={{ color: theme.panelText, opacity: 0.85, fontSize: 13, fontWeight: '600' }} numberOfLines={2}>
-            {st.waiting ? (st.time > 0 || ch?.chunksDone ? 'Catching up with the recording…' : 'Recording the first lines — it starts in a few seconds') : 'Live · recorded as you listen'}
+            {st.waiting && (conv.books[book.id]?.state === 'waiting' || conv.books[book.id]?.state === 'error')
+              ? conv.books[book.id]!.message
+              : st.waiting
+              ? st.time > 0 || ch?.chunksDone
+                ? 'Catching up with the recording…'
+                : 'Recording the first lines — it starts in a few seconds'
+              : 'Live · recorded as you listen'}
           </Text>
         </View>
       ) : null}

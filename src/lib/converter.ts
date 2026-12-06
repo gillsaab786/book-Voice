@@ -269,12 +269,17 @@ class Converter {
 
   private async start(q: QueueItem, engine: string) {
     const abort = new AbortController();
+    // claim the slot straight away, so a second tick can't start another book meanwhile
+    const slot = { abort, engine, started: Date.now(), p0: 0 };
+    this.running.set(q.bookId, slot);
     const book0 = await loadBook(q.bookId).catch(() => null);
     if (!book0) {
+      this.running.delete(q.bookId);
       this.stop(q.bookId);
+      this.tick();
       return;
     }
-    this.running.set(q.bookId, { abort, engine, started: Date.now(), p0: bookPercent(book0) });
+    slot.p0 = bookPercent(book0);
     this.setBook(q.bookId, { state: 'reading', message: 'Starting…', error: undefined, waitUntil: undefined });
     this.emitNow();
     let finished = false;
@@ -349,7 +354,7 @@ class Converter {
       return [...list.filter((i) => i >= from), ...list.filter((i) => i < from)];
     };
 
-    while (remaining.size || this.liveWanted(book)) {
+    while (remaining.size || this.liveWanted(book) !== null) {
       if (signal.aborted) throw new Error('cancelled');
       if (this.running.get(book.id)?.yieldNow) throw new YieldError('book');
       // the chapter you're waiting to hear goes first, even if it wasn't part of this job
