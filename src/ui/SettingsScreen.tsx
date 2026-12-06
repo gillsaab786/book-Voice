@@ -1,3 +1,4 @@
+import { ICONS } from './iconList';
 import React, { useEffect, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { refreshBackgroundOptions } from '../lib/background';
@@ -189,7 +190,7 @@ export function SettingsScreen({ onBack, open }: { onBack: () => void; open: (p:
               <Card>
                 <ModelRanking />
               </Card>
-              <Dim>Tip: run books on different services at the same time — e.g. one on Gemini Flash, one on Flash-Lite, one on Azure.</Dim>
+              <Dim>Books convert one at a time, in queue order. Extra Gemini keys (Settings ▸ AI keys) make each book faster, and when one speech model’s daily allowance runs out the other carries on.</Dim>
             </>
           ) : null}
         </ScrollView>
@@ -242,7 +243,7 @@ export function SettingsScreen({ onBack, open }: { onBack: () => void; open: (p:
         </Group>
 
         <Group title="Look">
-          <Item icon="color-palette" color="#FF2D55" title="Appearance & app icon" sub={`${s.accent} accent · 36 icons`} onPress={() => open('appearance')} last />
+          <Item icon="color-palette" color="#FF2D55" title="Appearance & app icon" sub={`${s.accent} accent · ${ICONS.length} icons`} onPress={() => open('appearance')} last />
         </Group>
 
         <Group title="Data">
